@@ -1,0 +1,51 @@
+[Unit]
+Description=RedeemedNet Hardened HTTP/1.1 to 7-Layer Static-Site Gateway Daemon
+After=network-online.target rnet-site-origin.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rnet
+Group=rnet
+ExecStart=/usr/local/bin/rnet-site-gateway \
+  --http-bind 127.0.0.1:19080 \
+  --bind-ip 127.0.0.1 \
+  --peer-ip 127.0.0.1 \
+  --l2-port 19041 \
+  --peer-l2-port 19040 \
+  --newnet-port 19051 \
+  --peer-newnet-port 19050 \
+  --as-id 64512 \
+  --jurisdiction US \
+  --allowed-jurisdictions US \
+  --site-domains example.com,www.example.com,example.rnet \
+  --allowed-hosts example.com,www.example.com,example.rnet,127.0.0.1 \
+  --identity-key /etc/redeemednet/site-gateway.key \
+  --peer-pub /etc/redeemednet/site-origin.pub \
+  --max-conns 64 \
+  --io-timeout-secs 5
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/etc/redeemednet
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+UMask=0077
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryDenyWriteExecute=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

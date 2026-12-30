@@ -1,0 +1,18 @@
+[package]
+name = "rnet-l2"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "RedeemedNet L2 mutually authenticated, broadcast-free, loop-free multipath link fabric replacing Ethernet/ARP/STP/802.1Q/MACsec."
+
+[features]
+default = ["asm-accel"]
+asm-accel = ["rnet-asm/asm-accel", "rnet-core/asm-accel"]
+
+[dependencies]
+rnet-asm = { workspace = true, default-features = false }
+rnet-core = { workspace = true, default-features = false }
+x25519-dalek = { workspace = true }
+sha2 = { workspace = true }
+rand = { workspace = true }

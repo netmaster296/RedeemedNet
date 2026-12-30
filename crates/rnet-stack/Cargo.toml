@@ -1,0 +1,34 @@
+[package]
+name = "rnet-stack"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "RedeemedNet unified full-stack daemon, newnet/RedeemedAegis bridge, and live 2-machine runner."
+
+[features]
+default = ["asm-accel"]
+asm-accel = [
+    "rnet-asm/asm-accel",
+    "rnet-core/asm-accel",
+    "rnet-l2/asm-accel",
+    "rnet-l3/asm-accel",
+    "rnet-name/asm-accel",
+    "rnet-app/asm-accel",
+    "newnet/asm-accel",
+]
+
+[dependencies]
+rnet-asm = { workspace = true, default-features = false }
+rnet-core = { workspace = true, default-features = false }
+rnet-l2 = { workspace = true, default-features = false }
+rnet-l3 = { workspace = true, default-features = false }
+rnet-name = { workspace = true, default-features = false }
+rnet-app = { workspace = true, default-features = false }
+newnet = { workspace = true, default-features = false }
+ed25519-dalek = { workspace = true }
+x25519-dalek = { workspace = true }
+snow = { workspace = true }
+blake3 = { workspace = true }
+hex = { workspace = true }
+rand = { workspace = true }

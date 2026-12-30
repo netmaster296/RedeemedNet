@@ -1,0 +1,19 @@
+[package]
+name = "rnet-name"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "RedeemedNet L5.5 blinded Kademlia DHT + Sparse Merkle Tree naming replacing DNS/WebPKI."
+
+[features]
+default = ["asm-accel"]
+asm-accel = ["rnet-asm/asm-accel", "rnet-core/asm-accel"]
+
+[dependencies]
+rnet-asm = { workspace = true, default-features = false }
+rnet-core = { workspace = true, default-features = false }
+blake3 = { workspace = true }
+ed25519-dalek = { workspace = true }
+rand = { workspace = true }
+hex = { workspace = true }

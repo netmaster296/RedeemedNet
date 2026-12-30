@@ -1,0 +1,48 @@
+[Unit]
+Description=RedeemedNet 7-Layer Static-Site Origin Daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rnet
+Group=rnet
+ExecStart=/usr/local/bin/rnet-site-origin \
+  --bind-ip 127.0.0.1 \
+  --peer-ip 127.0.0.1 \
+  --l2-port 19040 \
+  --peer-l2-port 19041 \
+  --newnet-port 19050 \
+  --peer-newnet-port 19051 \
+  --as-id 64513 \
+  --jurisdiction US \
+  --allowed-jurisdictions US \
+  --site-dir /srv/example-site \
+  --site-domains example.com,www.example.com,example.rnet \
+  --identity-key /etc/redeemednet/site-origin.key \
+  --peer-pub /etc/redeemednet/site-gateway.pub
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/etc/redeemednet /srv/example-site
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+UMask=0077
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryDenyWriteExecute=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
