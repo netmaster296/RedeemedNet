@@ -31,6 +31,7 @@ fn print_usage() {
          \x20   --site-domains <d1,d2,...> --allowed-hosts <h1,h2,...> --identity-key <PATH> --peer-pub <PATH> \\\n\
          \x20   [--as-id <U32>] [--jurisdiction <TAG>] [--allowed-jurisdictions <US,...>] \\\n\
          \x20   [--max-conns <1..64>] [--max-req-body-bytes <N>] [--max-resp-body-bytes <N>] \\\n\
+         \x20   [--denied-path-prefixes </admin,...>] [--extra-allowed-req-headers <h1,...>] \\\n\
          \x20   [--upstream-timeout-secs <N>] [--secret-file <PATH>] [--holepunch] [--allow-any-port]"
     );
 }
@@ -61,6 +62,8 @@ fn run() -> Result<(), String> {
     let mut max_conns: usize = MAX_GATEWAY_CONNS;
     let (mut max_req_body_bytes, mut max_resp_body_bytes) = default_proxy_body_caps();
     let mut upstream_timeout = DEFAULT_PROXY_UPSTREAM_TIMEOUT;
+    let mut denied_path_prefixes: Vec<String> = Vec::new();
+    let mut extra_allowed_req_headers: Vec<String> = Vec::new();
 
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -189,6 +192,28 @@ fn run() -> Result<(), String> {
                     .parse()
                     .map_err(|e| format!("invalid --max-resp-body-bytes: {e}"))?;
             }
+            "--denied-path-prefixes" => {
+                let v = it
+                    .next()
+                    .ok_or("missing value for --denied-path-prefixes")?;
+                for p in v.split(',') {
+                    let t = p.trim();
+                    if !t.is_empty() {
+                        denied_path_prefixes.push(t.to_string());
+                    }
+                }
+            }
+            "--extra-allowed-req-headers" => {
+                let v = it
+                    .next()
+                    .ok_or("missing value for --extra-allowed-req-headers")?;
+                for h in v.split(',') {
+                    let t = h.trim();
+                    if !t.is_empty() {
+                        extra_allowed_req_headers.push(t.to_string());
+                    }
+                }
+            }
             "--upstream-timeout-secs" => {
                 let v = it
                     .next()
@@ -255,6 +280,8 @@ fn run() -> Result<(), String> {
         max_req_body_bytes,
         max_resp_body_bytes,
         upstream_timeout,
+        denied_path_prefixes,
+        extra_allowed_req_headers,
     };
 
     println!(

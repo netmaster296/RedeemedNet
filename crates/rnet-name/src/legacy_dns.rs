@@ -49,6 +49,7 @@ pub const RCODE_NOERROR: u16 = 0;
 pub const RCODE_FORMERR: u16 = 1;
 pub const RCODE_SERVFAIL: u16 = 2;
 pub const RCODE_NXDOMAIN: u16 = 3;
+pub const RCODE_REFUSED: u16 = 5;
 
 /// Strict RFC 1035 wire parsing errors.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -393,6 +394,17 @@ pub fn build_dns_query(id: u16, name: &str, qtype: u16) -> Result<Vec<u8>, NameE
 // Opt-In Hardened Legacy RFC 1035 :53 / DoH Compatibility Bridge
 // =========================================================================
 
+/// Format used when synthesizing legacy DNS `TXT` records from a verified `ResolvedRecord`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum LegacyTxtFormat {
+    /// Full cryptographic metadata (`v=rnet1 node=... as=... ed=... x=...`).
+    #[default]
+    Full,
+    /// Compact SMT-verified proof string (`v=rnet1 node=<hex16> as=AS<id> epoch=<n> smt=verified`),
+    /// always strictly `<= 255` bytes for classic UDP compatibility.
+    CompactProof,
+}
+
 /// Configuration for `LegacyDnsStub`.
 ///
 /// **`enabled` defaults to `false`** (fail-closed opt-in per `SEC-NAME-05` & Aegis `[F13]`).
@@ -409,6 +421,8 @@ pub struct LegacyDnsConfig {
     pub max_doh_response_bytes: usize,
     /// TTL (seconds) stamped on synthesized legacy answers.
     pub default_ttl_secs: u32,
+    /// Format used for synthesized `TXT` answers (default `LegacyTxtFormat::Full`).
+    pub txt_format: LegacyTxtFormat,
 }
 
 impl Default for LegacyDnsConfig {
@@ -419,6 +433,7 @@ impl Default for LegacyDnsConfig {
             max_udp_amplification_ratio: 2,
             max_doh_response_bytes: DEFAULT_MAX_DOH_RESPONSE_BYTES,
             default_ttl_secs: 60,
+            txt_format: LegacyTxtFormat::Full,
         }
     }
 }
@@ -440,7 +455,11 @@ impl LegacyDnsStub {
         config.max_udp_response_bytes = config
             .max_udp_response_bytes
             .clamp(DNS_HEADER_LEN, DEFAULT_MAX_UDP_RESPONSE_BYTES);
-        config.max_udp_amplification_ratio = config.max_udp_amplification_ratio.clamp(1, 3);
+        let max_amp_ceil = match config.txt_format {
+            LegacyTxtFormat::Full => 3,
+            LegacyTxtFormat::CompactProof => 5,
+        };
+        config.max_udp_amplification_ratio = config.max_udp_amplification_ratio.clamp(1, max_amp_ceil);
         config.max_doh_response_bytes = config
             .max_doh_response_bytes
             .clamp(DNS_HEADER_LEN, DEFAULT_MAX_DOH_RESPONSE_BYTES);
@@ -483,9 +502,10 @@ impl LegacyDnsStub {
             || msg.questions.len() != 1
             || msg.header.ancount != 0
             || msg.header.nscount != 0
+            || !query_additionals_valid(&msg)
         {
             return Err(NameError::MalformedPacket(
-                "query must have QR=0, OPCODE=0, QDCOUNT=1, ANCOUNT=0, NSCOUNT=0",
+                "query must have QR=0, OPCODE=0, QDCOUNT=1, ANCOUNT=0, NSCOUNT=0, and <=1 root OPT additional",
             ));
         }
         let q = &msg.questions[0];
@@ -530,9 +550,10 @@ impl LegacyDnsStub {
             || msg.questions.len() != 1
             || msg.header.ancount != 0
             || msg.header.nscount != 0
+            || !query_additionals_valid(&msg)
         {
             return Err(NameError::MalformedPacket(
-                "query must have QR=0, OPCODE=0, QDCOUNT=1, ANCOUNT=0, NSCOUNT=0",
+                "query must have QR=0, OPCODE=0, QDCOUNT=1, ANCOUNT=0, NSCOUNT=0, and <=1 root OPT additional",
             ));
         }
         let q = &msg.questions[0];
@@ -578,7 +599,7 @@ impl LegacyDnsStub {
                     .saturating_sub(now_unix)
                     .min(u32::MAX as u64) as u32;
                 let clamped_ttl = self.config.default_ttl_secs.min(remaining_secs);
-                let rrs = synthesize_rrs(&rec, q.qtype, clamped_ttl);
+                let rrs = synthesize_rrs(&rec, q.qtype, clamped_ttl, self.config.txt_format);
                 Ok(encode_dns_response(
                     req_hdr.id,
                     FLAG_QR | rd_bit | RCODE_NOERROR,
@@ -608,6 +629,14 @@ impl LegacyDnsStub {
     }
 }
 
+fn query_additionals_valid(msg: &DnsMessage) -> bool {
+    msg.additionals.len() <= 1
+        && msg
+            .additionals
+            .iter()
+            .all(|rr| rr.rtype == QTYPE_OPT && rr.name.is_empty())
+}
+
 fn parse_locator_ipv4(hint: &str) -> Option<Ipv4Addr> {
     if let Ok(ip) = hint.parse::<Ipv4Addr>() {
         return Some(ip);
@@ -628,7 +657,12 @@ fn parse_locator_ipv6(hint: &str) -> Option<Ipv6Addr> {
     None
 }
 
-fn synthesize_rrs(rec: &ResolvedRecord, qtype: u16, ttl: u32) -> Vec<(u16, u16, u32, Vec<u8>)> {
+fn synthesize_rrs(
+    rec: &ResolvedRecord,
+    qtype: u16,
+    ttl: u32,
+    txt_format: LegacyTxtFormat,
+) -> Vec<(u16, u16, u32, Vec<u8>)> {
     let mut rrs = Vec::new();
     match qtype {
         QTYPE_A => {
@@ -646,13 +680,21 @@ fn synthesize_rrs(rec: &ResolvedRecord, qtype: u16, ttl: u32) -> Vec<(u16, u16, 
             }
         }
         QTYPE_TXT => {
-            let txt_body = format!(
-                "v=rnet1 node={} as={} ed={} x={}",
-                rec.target_node,
-                rec.target_as.0,
-                hex::encode(rec.ed25519_pub),
-                hex::encode(rec.x25519_pub)
-            );
+            let txt_body = match txt_format {
+                LegacyTxtFormat::Full => format!(
+                    "v=rnet1 node={} as={} ed={} x={}",
+                    rec.target_node,
+                    rec.target_as.0,
+                    hex::encode(rec.ed25519_pub),
+                    hex::encode(rec.x25519_pub)
+                ),
+                LegacyTxtFormat::CompactProof => format!(
+                    "v=rnet1 node={} as=AS{} epoch={} smt=verified",
+                    rec.target_node.short_hex(),
+                    rec.target_as.0,
+                    rec.epoch.0
+                ),
+            };
             // Encode RFC 1035 TXT character-strings (each chunk <= 255 bytes).
             let mut rdata = Vec::new();
             for chunk in txt_body.as_bytes().chunks(255) {
@@ -664,6 +706,44 @@ fn synthesize_rrs(rec: &ResolvedRecord, qtype: u16, ttl: u32) -> Vec<(u16, u16, 
         _ => {}
     }
     rrs
+}
+
+/// Build a minimal bounded `REFUSED` (`RCODE 5`, optionally with `TC=1`) response
+/// guaranteed strictly `<= max_bytes` (anti-amplification for non-`.rnet` and `ANY` queries).
+pub fn build_refused_response(
+    id: u16,
+    req_flags: u16,
+    q: &DnsQuestion,
+    max_bytes: usize,
+    set_tc: bool,
+) -> Vec<u8> {
+    let rd_bit = req_flags & FLAG_RD;
+    let tc_bit = if set_tc { FLAG_TC } else { 0 };
+    let flags = FLAG_QR | tc_bit | rd_bit | RCODE_REFUSED;
+    let qname_wire = encode_dns_name(&q.name).unwrap_or_else(|_| vec![0u8]);
+    let question_len = qname_wire.len() + 4;
+    if DNS_HEADER_LEN + question_len <= max_bytes {
+        let mut out = Vec::with_capacity(DNS_HEADER_LEN + question_len);
+        out.extend_from_slice(&id.to_be_bytes());
+        out.extend_from_slice(&flags.to_be_bytes());
+        out.extend_from_slice(&1u16.to_be_bytes()); // QDCOUNT=1
+        out.extend_from_slice(&0u16.to_be_bytes()); // ANCOUNT=0
+        out.extend_from_slice(&0u16.to_be_bytes());
+        out.extend_from_slice(&0u16.to_be_bytes());
+        out.extend_from_slice(&qname_wire);
+        out.extend_from_slice(&q.qtype.to_be_bytes());
+        out.extend_from_slice(&q.qclass.to_be_bytes());
+        out
+    } else {
+        let mut out = Vec::with_capacity(DNS_HEADER_LEN);
+        out.extend_from_slice(&id.to_be_bytes());
+        out.extend_from_slice(&flags.to_be_bytes());
+        out.extend_from_slice(&0u16.to_be_bytes());
+        out.extend_from_slice(&0u16.to_be_bytes());
+        out.extend_from_slice(&0u16.to_be_bytes());
+        out.extend_from_slice(&0u16.to_be_bytes());
+        out
+    }
 }
 
 fn build_truncated_response(

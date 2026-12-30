@@ -102,11 +102,14 @@ const STRIPPED_UPSTREAM_RESP_HEADERS: &[&str] = &[
 ];
 
 /// Default allowlisted lowercase request headers forwarded to dynamic backends.
+///
+/// SECURITY (F15): Administrative bearer headers such as `x-admin-token` are
+/// intentionally EXCLUDED by default so public reverse proxies never expose
+/// admin authentication over the Internet unless explicitly opted in.
 pub const DEFAULT_ALLOWED_REQ_HEADERS: &[&str] = &[
     "content-type",
     "origin",
     "stripe-signature",
-    "x-admin-token",
     "x-aegis-client-ip",
     "x-real-ip",
     "x-forwarded-for",
@@ -222,6 +225,9 @@ pub struct ProxyIngressConfig {
     max_resp_body_bytes: usize,
     allowed_req_headers: BTreeSet<String>,
     allowed_resp_headers: BTreeSet<String>,
+    /// Canonical lowercase denied path prefixes (e.g. `"/admin"`) rejected
+    /// fail-closed with uniform `404 Not Found` on a segment boundary (`F15`).
+    pub denied_path_prefixes: Vec<String>,
     io_timeout: Duration,
 }
 
@@ -260,6 +266,7 @@ impl ProxyIngressConfig {
                 .iter()
                 .map(|s| (*s).to_string())
                 .collect(),
+            denied_path_prefixes: Vec::new(),
             io_timeout: DEFAULT_PROXY_TIMEOUT,
         })
     }
@@ -331,6 +338,59 @@ impl ProxyIngressConfig {
         Ok(self)
     }
 
+    /// Extend the request header allowlist with additional operator-opted headers
+    /// while preserving all smuggling-header bans.
+    pub fn with_extra_allowed_req_headers<I, S>(
+        mut self,
+        extra: I,
+    ) -> Result<Self, ProxyHttpError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        for h in extra {
+            let s = h.as_ref();
+            if s.is_empty()
+                || s.len() > MAX_PROXY_HEADER_NAME_BYTES
+                || !s.bytes().all(is_http_tchar)
+            {
+                return Err(ProxyHttpError::InvalidConfig("invalid request header name"));
+            }
+            let lower = s.to_ascii_lowercase();
+            if FORBIDDEN_INGRESS_HEADERS.contains(&lower.as_str())
+                || matches!(lower.as_str(), "host" | "content-length")
+            {
+                return Err(ProxyHttpError::InvalidConfig(
+                    "forbidden header in request allowlist",
+                ));
+            }
+            self.allowed_req_headers.insert(lower);
+        }
+        Ok(self)
+    }
+
+    /// Configure denied path prefixes (e.g. `["/admin"]`), normalizing each to
+    /// canonical lowercase leading-`/` without trailing `/` and rejecting
+    /// empty/invalid prefixes fail-closed (`F15`).
+    pub fn with_denied_path_prefixes<I, S>(
+        mut self,
+        prefixes: I,
+    ) -> Result<Self, ProxyHttpError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let mut normalized = Vec::new();
+        for raw in prefixes {
+            let p = normalize_denied_prefix(raw.as_ref())?;
+            if !normalized.contains(&p) {
+                normalized.push(p);
+            }
+        }
+        self.denied_path_prefixes = normalized;
+        Ok(self)
+    }
+
     pub fn with_allowed_resp_headers<I, S>(mut self, headers: I) -> Result<Self, ProxyHttpError>
     where
         I: IntoIterator<Item = S>,
@@ -392,6 +452,43 @@ impl ProxyIngressConfig {
         self.io_timeout
     }
 
+    #[inline]
+    pub fn denied_path_prefixes(&self) -> &[String] {
+        &self.denied_path_prefixes
+    }
+
+    /// Returns `true` if `normalized_path` matches any configured denied prefix
+    /// case-insensitively on a strict path-segment boundary (`F15`).
+    ///
+    /// Example: denied prefix `"/admin"` matches `"/admin"`, `"/admin/"`,
+    /// `"/admin/issue"`, and `"/ADMIN/issue"`, while NOT matching
+    /// `"/administrator-info"`.
+    pub fn is_path_denied(&self, normalized_path: &str) -> bool {
+        if self.denied_path_prefixes.is_empty() {
+            return false;
+        }
+        let path_lower = normalized_path.to_ascii_lowercase();
+        for raw_prefix in &self.denied_path_prefixes {
+            let mut p = raw_prefix.to_ascii_lowercase();
+            while p.len() > 1 && p.ends_with('/') {
+                p.pop();
+            }
+            if p.is_empty() {
+                continue;
+            }
+            if p == "/" {
+                return true;
+            }
+            if path_lower == p
+                || (path_lower.starts_with(&p)
+                    && path_lower.as_bytes().get(p.len()) == Some(&b'/'))
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Canonical `Allow` header string (e.g. `"GET, HEAD, POST, OPTIONS"`).
     pub fn allow_header_value(&self) -> String {
         self.allowed_methods
@@ -409,6 +506,8 @@ pub enum ProxyHttpError {
     ConnectionClosed,
     RequestTimeout,
     BadRequest,
+    /// Denied path prefix or missing resource (`404 Not Found`, non-oracle `F15`).
+    NotFound,
     MethodNotAllowed { allow: String },
     PayloadTooLarge,
     MisdirectedRequest,
@@ -427,6 +526,7 @@ impl ProxyHttpError {
             | ProxyHttpError::InvalidConfig(_)
             | ProxyHttpError::ConnectionClosed
             | ProxyHttpError::IoError(_) => 400,
+            ProxyHttpError::NotFound => 404,
             ProxyHttpError::MethodNotAllowed { .. } => 405,
             ProxyHttpError::RequestTimeout => 408,
             ProxyHttpError::PayloadTooLarge => 413,
@@ -454,6 +554,7 @@ impl fmt::Display for ProxyHttpError {
             ProxyHttpError::ConnectionClosed => write!(f, "connection closed"),
             ProxyHttpError::RequestTimeout => write!(f, "request timeout"),
             ProxyHttpError::BadRequest => write!(f, "bad request"),
+            ProxyHttpError::NotFound => write!(f, "not found"),
             ProxyHttpError::MethodNotAllowed { .. } => write!(f, "method not allowed"),
             ProxyHttpError::PayloadTooLarge => write!(f, "payload too large"),
             ProxyHttpError::MisdirectedRequest => write!(f, "misdirected request"),
@@ -747,6 +848,9 @@ impl ProxyRequest {
             _ => return Err(ProxyHttpError::BadRequest),
         };
         let (path, query) = normalize_proxy_target(&raw_target)?;
+        if config.is_path_denied(&path) {
+            return Err(ProxyHttpError::NotFound);
+        }
 
         let hdr_count = r.read_u16().map_err(|_| ProxyHttpError::BadRequest)? as usize;
         if hdr_count > MAX_PROXY_HEADERS {
@@ -1191,6 +1295,9 @@ pub fn forward_loopback_http(
     if v_path != req.path || v_query != req.query {
         return Err(ProxyHttpError::BadRequest);
     }
+    if config.is_path_denied(&v_path) {
+        return Err(ProxyHttpError::NotFound);
+    }
     if req.body.len() > config.max_req_body_bytes {
         return Err(ProxyHttpError::PayloadTooLarge);
     }
@@ -1525,6 +1632,9 @@ fn parse_request_head_bytes(
     }
 
     let (path, query) = normalize_proxy_target(target_raw)?;
+    if config.is_path_denied(&path) {
+        return Err(ProxyHttpError::NotFound);
+    }
     Ok((method, host, path, query, headers, body_len))
 }
 
@@ -2015,6 +2125,26 @@ fn parse_host_header(val: &str) -> Result<String, ProxyHttpError> {
     Ok(normalized_host)
 }
 
+fn normalize_denied_prefix(raw: &str) -> Result<String, ProxyHttpError> {
+    if raw.is_empty() {
+        return Err(ProxyHttpError::InvalidConfig(
+            "denied path prefix cannot be empty",
+        ));
+    }
+    let (path, query) = normalize_proxy_target(raw)
+        .map_err(|_| ProxyHttpError::InvalidConfig("invalid denied path prefix"))?;
+    if query.is_some() {
+        return Err(ProxyHttpError::InvalidConfig(
+            "denied path prefix cannot contain query string",
+        ));
+    }
+    let mut lower = path.to_ascii_lowercase();
+    while lower.len() > 1 && lower.ends_with('/') {
+        lower.pop();
+    }
+    Ok(lower)
+}
+
 #[inline]
 fn is_sensitive_header(lower_name: &str) -> bool {
     SENSITIVE_HEADERS
@@ -2127,6 +2257,8 @@ mod tests {
             .headers
             .iter()
             .any(|(k, v)| k == "stripe-signature" && v == "t=1700000000,v1=deadbeefcafebabe"));
+        // F15: x-admin-token MUST be stripped by default alongside unlisted headers!
+        assert!(!req.headers.iter().any(|(k, _)| k == "x-admin-token"));
         assert!(!req.headers.iter().any(|(k, _)| k == "x-unlisted-noise"));
 
         // Debug MUST redact sensitive tokens and body!
@@ -2144,6 +2276,143 @@ mod tests {
         // Zeroization scrubs body and sensitive headers in place.
         req.zeroize_secrets();
         assert!(req.body.iter().all(|&b| b == 0));
+
+        // Explicit opt-in for x-admin-token still redacts Debug and zeroes on Drop/zeroize_secrets.
+        let opt_in_cfg = test_config()
+            .with_extra_allowed_req_headers(["x-admin-token"])
+            .unwrap();
+        let mut opt_req = read_proxy_http_request(&mut Cursor::new(&wire), &opt_in_cfg).unwrap();
+        assert!(opt_req
+            .headers
+            .iter()
+            .any(|(k, v)| k == "x-admin-token" && v == "super-secret-admin-tok-99"));
+        let opt_dbg = format!("{opt_req:?}");
+        assert!(!opt_dbg.contains("super-secret-admin-tok-99"));
+        opt_req.zeroize_secrets();
+    }
+
+    #[test]
+    fn f15_strips_admin_token_by_default_and_blocks_denied_path_prefixes() {
+        let cfg = test_config()
+            .with_denied_path_prefixes(["/ADMIN/", "/internal"])
+            .unwrap();
+        assert_eq!(cfg.denied_path_prefixes(), &["/admin", "/internal"]);
+
+        // Invalid denied prefixes rejected fail-closed at config validation.
+        for bad_prefix in ["", "admin", "/admin?x=1", "/../admin", "/%61dmin"] {
+            assert!(
+                test_config()
+                    .with_denied_path_prefixes([bad_prefix])
+                    .is_err(),
+                "bad denied prefix unexpectedly accepted: {bad_prefix:?}"
+            );
+        }
+
+        // (a) X-Admin-Token stripped by default even on GET /health, and rejected on RPRQ wire decode.
+        let health_with_admin = b"GET /health HTTP/1.1\r\nHost: api.example\r\nX-Admin-Token: secret-tok\r\n\r\n";
+        let health_req = read_proxy_http_request(&mut Cursor::new(&health_with_admin[..]), &cfg).unwrap();
+        assert_eq!(health_req.path, "/health");
+        assert!(!health_req.headers.iter().any(|(k, _)| k == "x-admin-token"));
+
+        let wire_with_admin = ProxyRequest {
+            method: ProxyMethod::Get,
+            host: "api.example".to_string(),
+            path: "/health".to_string(),
+            query: None,
+            headers: vec![("x-admin-token".to_string(), "secret-tok".to_string())],
+            body: Vec::new(),
+        }
+        .encode_wire(cfg.max_req_body_bytes())
+        .unwrap();
+        assert_eq!(
+            ProxyRequest::decode_wire(&wire_with_admin, &cfg),
+            Err(ProxyHttpError::BadRequest)
+        );
+
+        // (b) Denied prefixes rejected as uniform 404 Not Found across ingress, wire decode,
+        //     AND forward_loopback_http (with zero connections to loopback backend!).
+        let loopback_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 19999);
+        for (method, path) in [
+            ("GET", "/admin"),
+            ("GET", "/admin/"),
+            ("GET", "/admin/issue"),
+            ("POST", "/admin/issue"),
+            ("GET", "/ADMIN/issue"),
+            ("POST", "/Admin/Foo?x=1"),
+            ("GET", "/internal/metrics"),
+        ] {
+            let raw = format!(
+                "{method} {path} HTTP/1.1\r\nHost: api.example\r\nContent-Length: 0\r\n\r\n"
+            );
+            let err = read_proxy_http_request(&mut Cursor::new(raw.as_bytes()), &cfg).unwrap_err();
+            assert_eq!(err, ProxyHttpError::NotFound, "ingress failed to 404 {method} {path}");
+            let http_err = err.to_http_response(false);
+            assert_eq!(http_err.status, 404);
+            assert_eq!(http_err.body, b"404 Not Found\n");
+
+            let (norm_p, norm_q) = normalize_proxy_target(path).unwrap();
+            let direct_req = ProxyRequest {
+                method: ProxyMethod::from_token(method).unwrap(),
+                host: "api.example".to_string(),
+                path: norm_p,
+                query: norm_q,
+                headers: Vec::new(),
+                body: Vec::new(),
+            };
+            let wire = direct_req.encode_wire(cfg.max_req_body_bytes()).unwrap();
+            assert_eq!(
+                ProxyRequest::decode_wire(&wire, &cfg),
+                Err(ProxyHttpError::NotFound)
+            );
+            assert_eq!(
+                forward_loopback_http(loopback_addr, &direct_req, &cfg, Duration::from_secs(1)),
+                Err(ProxyHttpError::NotFound)
+            );
+        }
+
+        // Encoding/traversal bypasses fail closed as 400 Bad Request.
+        for bypass in [
+            "GET /%61dmin/issue HTTP/1.1\r\nHost: api.example\r\n\r\n",
+            "GET /public/../admin/issue HTTP/1.1\r\nHost: api.example\r\n\r\n",
+            "GET /admin. HTTP/1.1\r\nHost: api.example\r\n\r\n",
+            "GET /admin//issue HTTP/1.1\r\nHost: api.example\r\n\r\n",
+        ] {
+            assert_eq!(
+                read_proxy_http_request(&mut Cursor::new(bypass.as_bytes()), &cfg),
+                Err(ProxyHttpError::BadRequest)
+            );
+        }
+
+        // Segment-boundary precision: /administrator-info is NOT false-positived!
+        let non_admin = b"GET /administrator-info HTTP/1.1\r\nHost: api.example\r\n\r\n";
+        let ok_non_admin = read_proxy_http_request(&mut Cursor::new(&non_admin[..]), &cfg).unwrap();
+        assert_eq!(ok_non_admin.path, "/administrator-info");
+
+        // (c) /health, OPTIONS /contact, and POST /webhooks/stripe with Stripe-Signature pass byte-exact!
+        let opt_contact = b"OPTIONS /contact HTTP/1.1\r\nHost: api.example\r\nOrigin: https://site.example\r\n\r\n";
+        let opt_req = read_proxy_http_request(&mut Cursor::new(&opt_contact[..]), &cfg).unwrap();
+        assert_eq!(opt_req.method, ProxyMethod::Options);
+        assert_eq!(opt_req.path, "/contact");
+        assert!(opt_req
+            .headers
+            .iter()
+            .any(|(k, v)| k == "origin" && v == "https://site.example"));
+
+        let stripe_body = b"{\"type\":\"checkout.session.completed\",\"id\":\"cs_test_1\"}";
+        let mut stripe_raw = format!(
+            "POST /webhooks/stripe HTTP/1.1\r\nHost: api.example\r\nContent-Type: application/json\r\nStripe-Signature: t=1700000001,v1=0123abcd\r\nContent-Length: {}\r\n\r\n",
+            stripe_body.len()
+        )
+        .into_bytes();
+        stripe_raw.extend_from_slice(stripe_body);
+        let stripe_req = read_proxy_http_request(&mut Cursor::new(&stripe_raw), &cfg).unwrap();
+        assert_eq!(stripe_req.method, ProxyMethod::Post);
+        assert_eq!(stripe_req.path, "/webhooks/stripe");
+        assert_eq!(stripe_req.body, stripe_body);
+        assert!(stripe_req
+            .headers
+            .iter()
+            .any(|(k, v)| k == "stripe-signature" && v == "t=1700000001,v1=0123abcd"));
     }
 
     #[test]

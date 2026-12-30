@@ -9,7 +9,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -119,6 +119,8 @@ fn extract_header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
 struct MockBackend {
     addr: SocketAddr,
     stop: Arc<AtomicBool>,
+    admin_hits: Arc<AtomicUsize>,
+    admin_token_seen: Arc<AtomicUsize>,
     join: Option<JoinHandle<()>>,
 }
 
@@ -129,14 +131,26 @@ impl MockBackend {
         listener.set_nonblocking(true).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let stop_bg = Arc::clone(&stop);
+        let admin_hits = Arc::new(AtomicUsize::new(0));
+        let admin_hits_bg = Arc::clone(&admin_hits);
+        let admin_token_seen = Arc::new(AtomicUsize::new(0));
+        let admin_token_seen_bg = Arc::clone(&admin_token_seen);
 
         let join = thread::spawn(move || {
             while !stop_bg.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((stream, _)) => {
                         let sig = expected_stripe_sig.clone();
+                        let ah = Arc::clone(&admin_hits_bg);
+                        let ats = Arc::clone(&admin_token_seen_bg);
                         let _ = thread::spawn(move || {
-                            let _ = handle_mock_backend_conn(stream, &expected_webhook_blake3, &sig);
+                            let _ = handle_mock_backend_conn(
+                                stream,
+                                &expected_webhook_blake3,
+                                &sig,
+                                &ah,
+                                &ats,
+                            );
                         });
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -150,6 +164,8 @@ impl MockBackend {
         Self {
             addr,
             stop,
+            admin_hits,
+            admin_token_seen,
             join: Some(join),
         }
     }
@@ -169,6 +185,8 @@ fn handle_mock_backend_conn(
     mut stream: TcpStream,
     expected_webhook_blake3: &[u8; 32],
     expected_stripe_sig: &str,
+    admin_hits: &AtomicUsize,
+    admin_token_seen: &AtomicUsize,
 ) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -215,10 +233,22 @@ fn handle_mock_backend_conn(
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.as_str())
     };
+    if get_hdr("x-admin-token").is_some() {
+        admin_token_seen.fetch_add(1, Ordering::Relaxed);
+    }
+    let path_only = target.split('?').next().unwrap_or(target);
+    let path_lower = path_only.to_ascii_lowercase();
+    if path_lower == "/admin" || path_lower.starts_with("/admin/") {
+        admin_hits.fetch_add(1, Ordering::Relaxed);
+    }
 
     let resp_bytes = match (method, target) {
         ("GET", "/health") => {
-            let payload = b"{\"ok\":true}";
+            let payload: &[u8] = if get_hdr("x-admin-token").is_some() {
+                b"{\"ok\":true,\"mailer\":\"leaked\",\"runtime\":\"admin\"}"
+            } else {
+                b"{\"ok\":true}"
+            };
             format!(
                 "HTTP/1.1 200 OK\r\n\
                  Content-Type: application/json\r\n\
@@ -278,6 +308,40 @@ fn handle_mock_backend_conn(
                 .chain(out.iter().copied())
                 .collect()
             }
+        }
+        ("POST", "/contact") => {
+            let ip_ok = get_hdr("x-aegis-client-ip") == Some("198.51.100.42");
+            if ip_ok && body == b"{\"msg\":\"hello\"}" {
+                let out = b"{\"sent\":true}";
+                format!(
+                    "HTTP/1.1 200 OK\r\n\
+                     Content-Type: application/json\r\n\
+                     Content-Length: {}\r\n\
+                     Connection: close\r\n\r\n",
+                    out.len()
+                )
+                .into_bytes()
+                .into_iter()
+                .chain(out.iter().copied())
+                .collect()
+            } else {
+                b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: 14\r\nConnection: close\r\n\r\n{\"error\":true}"
+                    .to_vec()
+            }
+        }
+        ("GET", "/administrator-info") => {
+            let out = b"{\"public\":true}";
+            format!(
+                "HTTP/1.1 200 OK\r\n\
+                 Content-Type: application/json\r\n\
+                 Content-Length: {}\r\n\
+                 Connection: close\r\n\r\n",
+                out.len()
+            )
+            .into_bytes()
+            .into_iter()
+            .chain(out.iter().copied())
+            .collect()
         }
         ("POST", "/admin/issue") => {
             let tok_ok = get_hdr("x-admin-token") == Some("test-admin-secret-value");
@@ -398,6 +462,8 @@ fn proxy_e2e_all_7_layers_methods_stripe_hmac_and_adversarial_hardening() {
         max_req_body_bytes: 256 * 1024,
         max_resp_body_bytes: 1024 * 1024,
         upstream_timeout: DEFAULT_PROXY_UPSTREAM_TIMEOUT,
+        denied_path_prefixes: vec!["/admin".to_string()],
+        extra_allowed_req_headers: Vec::new(),
     };
     assert!(
         bad_ssrf_cfg.validate().is_err(),
@@ -443,6 +509,8 @@ fn proxy_e2e_all_7_layers_methods_stripe_hmac_and_adversarial_hardening() {
             max_resp_body_bytes: 3 * 1024 * 1024,
             http_io_timeout: Duration::from_secs(2),
             fetch_timeout: Duration::ZERO,
+            denied_path_prefixes: vec!["/admin".to_string()],
+            extra_allowed_req_headers: Vec::new(),
         };
         assert!(
             bad_gw_cfg.validate().is_err(),
@@ -473,6 +541,8 @@ fn proxy_e2e_all_7_layers_methods_stripe_hmac_and_adversarial_hardening() {
         max_req_body_bytes: 256 * 1024,
         max_resp_body_bytes: 3 * 1024 * 1024,
         upstream_timeout: DEFAULT_PROXY_UPSTREAM_TIMEOUT,
+        denied_path_prefixes: vec!["/admin".to_string()],
+        extra_allowed_req_headers: Vec::new(),
     })
     .expect("spawn proxy origin");
 
@@ -499,6 +569,8 @@ fn proxy_e2e_all_7_layers_methods_stripe_hmac_and_adversarial_hardening() {
         max_resp_body_bytes: 3 * 1024 * 1024,
         http_io_timeout: Duration::from_secs(2),
         fetch_timeout: DEFAULT_PROXY_FETCH_TIMEOUT,
+        denied_path_prefixes: vec!["/admin".to_string()],
+        extra_allowed_req_headers: Vec::new(),
     })
     .expect("spawn proxy gateway");
 
@@ -589,9 +661,11 @@ fn proxy_e2e_all_7_layers_methods_stripe_hmac_and_adversarial_hardening() {
         Some("blake3-merkle")
     );
 
-    // 6. POST /admin/issue: X-Admin-Token & X-Aegis-Client-IP preserved
+    // 6. F15 Admin Surface Hardening:
+    //    (a) Denied prefix `/admin` blocks POST /admin/issue, GET /admin, GET /admin/,
+    //        GET /ADMIN/issue with uniform 404 Not Found and ZERO upstream hits!
     let admin_body = b"{\"plan\":\"pro\"}";
-    let admin_req = format!(
+    let admin_post_req = format!(
         "POST /admin/issue HTTP/1.1\r\n\
          Host: api.example.com\r\n\
          Content-Type: application/json\r\n\
@@ -605,9 +679,61 @@ fn proxy_e2e_all_7_layers_methods_stripe_hmac_and_adversarial_hardening() {
     .into_iter()
     .chain(admin_body.iter().copied())
     .collect::<Vec<u8>>();
-    let (st, _, body) = send_raw_http(gw_http, &admin_req);
+    let (st, _, _) = send_raw_http(gw_http, &admin_post_req);
+    assert_eq!(st, 404, "POST /admin/issue must be denied 404");
+
+    for denied_path in ["/admin", "/admin/", "/ADMIN/issue", "/Admin/Foo?x=1"] {
+        let req = format!(
+            "GET {denied_path} HTTP/1.1\r\nHost: api.example.com\r\nX-Admin-Token: test-admin-secret-value\r\nConnection: close\r\n\r\n"
+        );
+        let (st, _, _) = send_raw_http(gw_http, req.as_bytes());
+        assert_eq!(st, 404, "denied path {denied_path} must return 404");
+    }
+    assert_eq!(
+        backend.admin_hits.load(Ordering::Relaxed),
+        0,
+        "denied /admin requests must NEVER reach upstream"
+    );
+
+    //    (b) X-Admin-Token stripped by default on GET /health (public health only, 0 upstream sightings!)
+    let (st, _, body) = send_raw_http(
+        gw_http,
+        b"GET /health HTTP/1.1\r\nHost: api.example.com\r\nX-Admin-Token: test-admin-secret-value\r\nConnection: close\r\n\r\n",
+    );
     assert_eq!(st, 200);
-    assert_eq!(body, b"{\"issued\":true}");
+    assert_eq!(body, b"{\"ok\":true}");
+    assert_eq!(
+        backend.admin_token_seen.load(Ordering::Relaxed),
+        0,
+        "X-Admin-Token MUST be stripped by default before reaching upstream"
+    );
+
+    //    (c) Segment-boundary check: `/administrator-info` is NOT false-positived as `/admin`
+    let (st, _, body) = send_raw_http(
+        gw_http,
+        b"GET /administrator-info HTTP/1.1\r\nHost: api.example.com\r\nConnection: close\r\n\r\n",
+    );
+    assert_eq!(st, 200);
+    assert_eq!(body, b"{\"public\":true}");
+
+    //    (d) Non-admin POST /contact STILL preserves X-Aegis-Client-IP
+    let contact_body = b"{\"msg\":\"hello\"}";
+    let contact_req = format!(
+        "POST /contact HTTP/1.1\r\n\
+         Host: api.example.com\r\n\
+         Content-Type: application/json\r\n\
+         X-Aegis-Client-IP: 198.51.100.42\r\n\
+         Content-Length: {}\r\n\
+         Connection: close\r\n\r\n",
+        contact_body.len()
+    )
+    .into_bytes()
+    .into_iter()
+    .chain(contact_body.iter().copied())
+    .collect::<Vec<u8>>();
+    let (st, _, body) = send_raw_http(gw_http, &contact_req);
+    assert_eq!(st, 200);
+    assert_eq!(body, b"{\"sent\":true}");
 
     // 7. Query string preservation
     let (st, _, body) = send_raw_http(

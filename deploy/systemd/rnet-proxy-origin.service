@@ -24,6 +24,7 @@ ExecStart=/usr/local/bin/rnet-proxy-origin \
   --peer-pub /etc/redeemednet/proxy-gateway.pub \
   --max-conns 64 \
   --max-req-body-bytes 1048576 \
+  --denied-path-prefixes /admin \
   --upstream-timeout-secs 15
 Restart=always
 RestartSec=2

@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 pub mod dht;
+pub mod dnsd;
 pub mod error;
 pub mod legacy_dns;
 pub mod record;
@@ -29,14 +30,23 @@ pub use dht::{
     RpcChallengeResponse, RpcOpTag, CHALLENGE_TTL_SECS, DEFAULT_K, MAX_BOXES_PER_RPC,
     MAX_PEERS_PER_RPC, MAX_PENDING_CHALLENGES, MAX_PENDING_CHALLENGES_PER_PEER, MAX_RPC_WIRE_LEN,
 };
+pub use dnsd::{
+    generate_dnsd_keydir, is_rnet_fqdn, load_dnsd_keydir, load_zone_file, parse_zone_file,
+    run_dnsd_blocking, spawn_dnsd_server, validate_bind_addr, DnsdConfig, DnsdEngine, DnsdHandle,
+    DnsdKeySet, DnsdStats, SourceRateLimiter, ZoneFileEntry, DEFAULT_DNSD_BIND,
+    DEFAULT_RATE_BURST, DEFAULT_RATE_REFILL_PER_SEC, DEFAULT_RECORD_TTL_SECS,
+    DEFAULT_RECORD_VALIDITY_SECS, DEFAULT_REFRESH_BEFORE_EXPIRY_SECS, MAX_RATE_LIMIT_CLIENTS,
+    MAX_ZONE_FILE_BYTES, MAX_ZONE_FILE_ENTRIES, RNET_TLD,
+};
 pub use error::{NameError, WireRpcErrorCode};
 pub use legacy_dns::{
-    build_dns_query, encode_dns_name, parse_dns_message, parse_dns_name, DnsHeader, DnsMessage,
-    DnsParseError, DnsQuestion, DnsRecord, LegacyDnsConfig, LegacyDnsStub, DNS_HEADER_LEN,
-    FLAG_OPCODE_MASK, FLAG_QR, FLAG_RD, FLAG_TC, MAX_DNS_INPUT_BYTES, MAX_POINTER_JUMPS,
-    MAX_QDCOUNT, MAX_RR_TOTAL, QCLASS_IN, QTYPE_A, QTYPE_AAAA, QTYPE_ANY, QTYPE_AXFR, QTYPE_IXFR,
-    QTYPE_OPT, QTYPE_TXT, RCODE_FORMERR, RCODE_NOERROR, RCODE_NXDOMAIN, RCODE_SERVFAIL,
-    RFC1035_MAX_LABEL_LEN, RFC1035_MAX_NAME_LEN,
+    build_dns_query, build_refused_response, encode_dns_name, parse_dns_message, parse_dns_name,
+    DnsHeader, DnsMessage, DnsParseError, DnsQuestion, DnsRecord, LegacyDnsConfig, LegacyDnsStub,
+    LegacyTxtFormat, DNS_HEADER_LEN, FLAG_OPCODE_MASK, FLAG_QR, FLAG_RD, FLAG_TC,
+    MAX_DNS_INPUT_BYTES, MAX_POINTER_JUMPS, MAX_QDCOUNT, MAX_RR_TOTAL, QCLASS_IN, QTYPE_A,
+    QTYPE_AAAA, QTYPE_ANY, QTYPE_AXFR, QTYPE_IXFR, QTYPE_OPT, QTYPE_TXT, RCODE_FORMERR,
+    RCODE_NOERROR, RCODE_NXDOMAIN, RCODE_REFUSED, RCODE_SERVFAIL, RFC1035_MAX_LABEL_LEN,
+    RFC1035_MAX_NAME_LEN,
 };
 pub use record::{
     derive_box_key, derive_sth_storage_key, derive_storage_key, hash_label, normalize_label,

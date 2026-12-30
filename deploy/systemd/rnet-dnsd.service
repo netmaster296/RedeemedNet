@@ -1,0 +1,42 @@
+[Unit]
+Description=RedeemedNet Standing Sovereign .rnet OS Resolver Daemon (rnet-dnsd)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rnet
+Group=rnet
+ExecStart=/usr/local/bin/rnet-dnsd \
+  --zone-file /etc/redeemednet/rnet.zone \
+  --key-dir /etc/redeemednet/dns-keys \
+  --bind 127.0.0.1:19053 \
+  --enable-legacy-dns \
+  --ttl-secs 30 \
+  --validity-secs 3600 \
+  --refresh-before-secs 300
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/etc/redeemednet
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+UMask=0077
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryDenyWriteExecute=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

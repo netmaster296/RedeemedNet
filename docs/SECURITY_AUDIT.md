@@ -8,19 +8,19 @@
 
 Every crate in **RedeemedNet** was audited independently against a **43-gate Adversarial Security Contract (`v1.0`)** spanning assembly ABI/constant-time verification (`-O3` release `.s` disassembly), cryptographic domain separation, wire-parser DoS bounds, keyfile ACL/TOCTOU safety, forwarding/routing spoofing, blinded DHT/SMT anti-equivocation, capability attenuation, and live cross-machine mutual authentication.
 
-During adversarial code review, exploit authoring, and live cross-host staging across Passes 1, 2, 2A, 2B, 4A, 4B, 5A, and 5B (all 7 workspace crates, standing static-site, dynamic reverse-proxy, and multi-GB Range streaming daemons, and live Windows <-> Linux cross-host execution), independent red-team auditors (`redteam` + `redteam-2`) uncovered **45 concrete security findings**:
+During adversarial code review, exploit authoring, and live cross-host staging across Passes 1, 2, 2A, 2B, 4A, 4B, 5A, 5B, 6, and 7 (all 7 workspace crates, standing static-site, dynamic reverse-proxy, multi-GB Range streaming, and `.rnet` split-DNS daemons, and live Windows <-> Linux cross-host execution), independent red-team auditors (`redteam` + `redteam-2`) uncovered **49 concrete security findings**:
 
 | Severity | Found | Remediated & Re-Audited | Open |
 | :--- | :---: | :---: | :---: |
 | **CRITICAL** | 4 | 4 | 0 |
-| **HIGH** | 24 | 24 | 0 |
-| **MEDIUM** | 15 | 15 | 0 |
+| **HIGH** | 26 | 26 | 0 |
+| **MEDIUM** | 17 | 17 | 0 |
 | **LOW** | 2 | 2 | 0 |
-| **Total** | **45** | **45** | **0** |
+| **Total** | **49** | **49** | **0** |
 
 - **All 43 of 43 Security Contract Gates PASS** (`SEC-ALL-01..04`, `SEC-ASM-01..07`, `SEC-CORE-01..07`, `SEC-L2-01..06`, `SEC-L3-01..06`, `SEC-NAME-01..05`, `SEC-APP-01..04`, `SEC-STACK-01..04`).
-- **All 45 of 45 adversarial findings** (24 core/stack + 9 Wave 4 static-site `FINDING-W4-1..9` + 12 Wave 5 dynamic proxy & zero-RAM Range streaming `FINDING-W5-1..4`, `FINDING-W5S-1..4`, `FINDING-W5P-1..4`) have been remediated in code, locked down with named automated exploit/proof tests, and independently re-audited clean.
-- **86/86 workspace tests pass with 0 warnings** (`RUSTFLAGS="-D warnings"`) across **default (`asm-accel`)**, **`--no-default-features` (`forbid(unsafe_code)`)**, and **`--release` (`-O3`, thin LTO)** on **BOTH** Windows x64 MSVC (`rustc 1.99.0`) and Linux x86_64 GNU (`rustc 1.101.0`), plus verified live end-to-end across Windows (`192.0.2.10`) <-> Linux (`198.51.100.20`) over real LAN UDP sockets ([Section 4](#4-phase-2b-live-2-machine-wire-audit--final-metrics), [Section 5](#5-wave-4-static-site-origin--hardened-http11-gateway-audit-pass-4a--4b), & [Section 6](#6-wave-5-dynamic-reverse-proxy--zero-ram-multi-gb-streaming-audit-pass-5a--5b)).
+- **All 49 of 49 adversarial findings** (24 core/stack + 9 Wave 4 static-site `FINDING-W4-1..9` + 12 Wave 5 dynamic proxy & zero-RAM Range streaming `FINDING-W5-1..4`, `FINDING-W5S-1..4`, `FINDING-W5P-1..4` + 4 Wave 7 sovereign `.rnet` resolver `FINDING-DNSD-1..4`, plus Wave 6 `F15` admin-surface defense-in-depth hardening) have been remediated in code, locked down with named automated exploit/proof tests, and independently re-audited clean.
+- **92/92 workspace tests pass with 0 warnings** (`RUSTFLAGS="-D warnings"`) across **default (`asm-accel`)**, **`--no-default-features` (`forbid(unsafe_code)`)**, and **`--release` (`-O3`, thin LTO)** on **BOTH** Windows x64 MSVC (`rustc 1.99.0`) and Linux x86_64 GNU (`rustc 1.101.0`), plus verified live end-to-end across Windows (`192.0.2.10`) <-> Linux (`198.51.100.20`) over real LAN UDP sockets ([Section 4](#4-phase-2b-live-2-machine-wire-audit--final-metrics), [Section 5](#5-wave-4-static-site-origin--hardened-http11-gateway-audit-pass-4a--4b), [Section 6](#6-wave-5-dynamic-reverse-proxy--zero-ram-multi-gb-streaming-audit-pass-5a--5b), & [Section 7](#7-wave-6-admin-surface-hardening-f15--wave-7-sovereign-rnet-os-resolver-rnet-dnsd)).
 
 ---
 
@@ -30,10 +30,10 @@ During adversarial code review, exploit authoring, and live cross-host staging a
 
 | Gate ID | Requirement | Status | Verification Evidence |
 | :--- | :--- | :---: | :--- |
-| **`SEC-ALL-01`** | Dual-backend green build (`default` + `--no-default-features` + `--release`, 0 warnings) on Win64 MSVC & Linux x86_64 GNU | **PASS** | **86/86 tests, 0 warnings** (`RUSTFLAGS="-D warnings"`) across `default`, `--no-default-features`, and `--release` on BOTH Win64 MSVC (`rustc 1.99.0`) and Linux x86_64 GNU (`rustc 1.101.0`) |
-| **`SEC-ALL-02`** | Zero `unsafe` outside `rnet-asm`; `rnet-asm` enforces `#![cfg_attr(not(feature = "asm-accel"), forbid(unsafe_code))]` | **PASS** | `#![forbid(unsafe_code)]` enforced at crate root of all 6 non-ASM crates, all 7 binaries (`rnet-live`, `rnet-{site,proxy,stream}-{origin,gateway}`), and `rnet-asm` under `--no-default-features` |
-| **`SEC-ALL-03`** | Fail-closed defaults & non-oracle untrusted wire errors (no topology/key/signature/rule leaks) | **PASS** | Opaque wire error codes (`L2Error`/`L3Error`/`WireRpcErrorCode`/uniform `403 access denied`/non-oracle `AegisAppBridge`, `http_ingress`, `proxy_http`, & `stream_fs` responses), redacted `Debug` |
-| **`SEC-ALL-04`** | 1:1 automated exploit/proof test (or `-O3` disassembly check) for every gate | **PASS (43/43)** | 86 automated security proof tests + `-O3` `.s` disassembly verification + live Windows <-> Linux wire & standing-daemon runs |
+| **`SEC-ALL-01`** | Dual-backend green build (`default` + `--no-default-features` + `--release`, 0 warnings) on Win64 MSVC & Linux x86_64 GNU | **PASS** | **92/92 tests, 0 warnings** (`RUSTFLAGS="-D warnings"`) across `default`, `--no-default-features`, and `--release` on BOTH Win64 MSVC (`rustc 1.99.0`) and Linux x86_64 GNU (`rustc 1.101.0`) |
+| **`SEC-ALL-02`** | Zero `unsafe` outside `rnet-asm`; `rnet-asm` enforces `#![cfg_attr(not(feature = "asm-accel"), forbid(unsafe_code))]` | **PASS** | `#![forbid(unsafe_code)]` enforced at crate root of all 6 non-ASM crates, all 8 binaries (`rnet-live`, `rnet-dnsd`, `rnet-{site,proxy,stream}-{origin,gateway}`), and `rnet-asm` under `--no-default-features` |
+| **`SEC-ALL-03`** | Fail-closed defaults & non-oracle untrusted wire errors (no topology/key/signature/rule leaks) | **PASS** | Opaque wire error codes (`L2Error`/`L3Error`/`WireRpcErrorCode`/uniform `403 access denied`/non-oracle `404` on denied paths/`AegisAppBridge`, `http_ingress`, `proxy_http`, `stream_fs`, & `rnet-dnsd` responses), redacted `Debug` |
+| **`SEC-ALL-04`** | 1:1 automated exploit/proof test (or `-O3` disassembly check) for every gate | **PASS (43/43)** | 92 automated security proof tests + `-O3` `.s` disassembly verification + live Windows <-> Linux wire & standing-daemon runs |
 
 ### 1.2 `rnet-asm` Gates (`SEC-ASM-01..07`) — **SIGNED OFF (6/6 tests, Win64 + Linux GNU)**
 
@@ -81,7 +81,7 @@ During adversarial code review, exploit authoring, and live cross-host staging a
 | **`SEC-L3-05`** | Geofence / `JurisdictionTag` bypass immunity (PCB + `PathSelector` + data-plane `AsTrustStore` cross-check defeating colluding AS) | **PASS** | `tests/security_gates.rs::sec_l3_05` (incl. Attack 5c colluding-AS spoof, `[FINDING-L3-2]`) |
 | **`SEC-L3-06`** | Zero amplification (silent drop) & malformed header corpus immunity (2,000-case fuzz, `u32::MAX`, truncated/trailing) | **PASS** | `tests/security_gates.rs::sec_l3_06` |
 
-### 1.6 `rnet-name` Gates (`SEC-NAME-01..05`) — **SIGNED OFF (8/8 tests)**
+### 1.6 `rnet-name` Gates (`SEC-NAME-01..05`) — **SIGNED OFF (13/13 tests incl. `rnet-dnsd`)**
 
 | Gate ID | Requirement | Status | Verification Evidence |
 | :--- | :--- | :---: | :--- |
@@ -100,7 +100,7 @@ During adversarial code review, exploit authoring, and live cross-host staging a
 | **`SEC-APP-03`** | Domain-separated BLAKE3 Merkle chunk tamper, truncation, swap & leaf-as-internal substitution detection (incremental per-chunk) | **PASS** | `sec_app_03_*` |
 | **`SEC-APP-04`** | Framing, memory DoS & HTTP-bridge smuggling immunity (pre-alloc caps, Slowloris reaper, transactional mux rollback, per-token/holder `MaxUses` quotas, `Drop` zeroize, strict ASCII/CL) | **PASS** | `sec_app_04_dedup_path_index_rpc_quota_and_nonce_flood_isolation`, `sec_app_04_drop_zeroization_debug_redaction_and_end_to_end_server`, `sec_app_04_framing_oom_caps_caveat_depth_header_flood_and_slow_streams`, `sec_app_04_control_byte_smuggling_and_aegis_bridge_hardening` (`[FINDING-APP-1..4]`) |
 
-### 1.8 `rnet-stack` Gates (`SEC-STACK-01..04`) — **SIGNED OFF (37/37 tests, Win64 + Linux GNU + Live LAN & Daemon Proofs)**
+### 1.8 `rnet-stack` Gates (`SEC-STACK-01..04`) — **SIGNED OFF (38/38 tests, Win64 + Linux GNU + Live LAN & Daemon Proofs)**
 
 | Gate ID | Requirement | Status | Verification Evidence |
 | :--- | :--- | :---: | :--- |
@@ -188,7 +188,7 @@ Verified with `cargo test` (`default`, `--no-default-features`, `--release`) and
 
 ### 4.1 Dual-OS Full 7-Crate Workspace Test Matrix (`RUSTFLAGS="-D warnings"`)
 
-All 7 workspace crates (including Wave 4 static-site and Wave 5 dynamic reverse-proxy & zero-RAM Range streaming modules) were verified bit-for-bit SHA-256 identical across Windows and Linux and passed with **0 warnings** across all three build profiles:
+All 7 workspace crates (including Wave 4 static-site, Wave 5 dynamic reverse-proxy & zero-RAM Range streaming, Wave 6 `F15` admin-surface hardening, and Wave 7 `rnet-dnsd` `.rnet` resolver modules) were verified bit-for-bit SHA-256 identical across Windows and Linux and passed with **0 warnings** across all three build profiles:
 
 | Crate | Tests | Win64 MSVC (`default` / `--no-default-features` / `--release`) | Linux x86_64 GNU (`default` / `--no-default-features` / `--release`) |
 | :--- | :---: | :---: | :---: |
@@ -196,10 +196,10 @@ All 7 workspace crates (including Wave 4 static-site and Wave 5 dynamic reverse-
 | `rnet-core` | 6 | PASS (0 warnings) | PASS (0 warnings) |
 | `rnet-l2` | 10 | PASS (0 warnings) | PASS (0 warnings) |
 | `rnet-l3` | 10 | PASS (0 warnings) | PASS (0 warnings) |
-| `rnet-name` | 8 | PASS (0 warnings) | PASS (0 warnings) |
+| `rnet-name` | 13 | PASS (0 warnings) | PASS (0 warnings) |
 | `rnet-app` | 9 | PASS (0 warnings) | PASS (0 warnings) |
-| `rnet-stack` | 37 | PASS (0 warnings) | PASS (0 warnings) |
-| **Total** | **86** | **86 / 86 PASS** | **86 / 86 PASS** |
+| `rnet-stack` | 38 | PASS (0 warnings) | PASS (0 warnings) |
+| **Total** | **92** | **92 / 92 PASS** | **92 / 92 PASS** |
 
 ### 4.2 Live 2-Machine Cross-Host Wire Proof (`Windows 192.0.2.10` <-> `Linux 198.51.100.20`, RFC 5737 Doc IPs)
 
@@ -284,3 +284,31 @@ Wave 5 expanded RedeemedNet from static sites to **full dynamic HTTP/1.1 API/web
 | **`FINDING-W5P-2`** | **HIGH** | `SEC-CORE-06` | `crates/rnet-app/src/merkle.rs`, `crates/rnet-stack/src/proxy_runtime.rs` | `MerkleObject::data` and `MerkleChunkProof::chunk_data` (carrying bearer auth headers, HMAC webhook signatures, and dynamic API bodies) plus received `SessionDatagram.payload` and `req_frame.body` buffers lacked `Drop` / exit-path zeroization. | Implemented `Drop` calling `rnet_asm::secure_zero` on `MerkleObject::data` & `MerkleChunkProof::chunk_data` (plus early error-path scrubbing) and scrubbed every Origin/Gateway `dg.payload` & `req_frame.body`. | `rnet-app` 9/9 + `tests/proxy_and_stream_gates.rs` + line-by-line audit |
 | **`FINDING-W5P-3`** | **HIGH** | `SEC-APP-04` | `crates/rnet-stack/src/proxy_runtime.rs` | **Zombie non-idempotent POST execution & 256 MiB outbound queue blowup:** Gateway timeout reap (`504`) left dead `RPRQ` chunks in `outbound_req_frames` to execute later under backpressure; 4,096 x 64 KiB chunks allowed 256 MiB queued per direction. | Timeout reap now purges unsent frames (`outbound_req_frames.retain`) reclaiming bytes; enforced explicit `MAX_PROXY_OUTBOUND_BYTES = 16 MiB` atomic byte + frame ceiling on both Gateway and Origin (`503` on overflow). | `tests/proxy_and_stream_gates.rs` |
 | **`FINDING-W5P-4`** | **MED** | `SEC-ALL-03`, `SEC-APP-04` | `crates/rnet-stack/src/{proxy_runtime,proxy_http}.rs` | Origin did not reject `(flags & FLAG_END_STREAM) != 0 || !req_frame.body.is_empty()` (`400`); `proxy_error_response` mapped `403` to `500`; Gateway omitted `Allow` on `405` and dropped `421`; `validate()` lacked `100ms..=120s` timeout bounds. | Enforced Origin frame check (`400`), added `403 Forbidden`, preserved `Allow` on `405` + `421` passthrough, enforced `100ms..=120s` timeout bounds in `validate()`, and added 20-concurrent 200 KiB POST stress test. | `tests/proxy_and_stream_gates.rs` (20-concurrent 200 KiB webhook POST stress test: `sessions_established == 1`, `merkle_failures == 0`) |
+
+---
+
+## 7. Wave 6 Admin-Surface Hardening (`F15`) & Wave 7 Sovereign `.rnet` OS Resolver (`rnet-dnsd`)
+
+**Status:** **SIGNED OFF (`4/4` Wave 7 findings remediated & verified + Wave 6 `F15` triple-layer defense-in-depth verified; `49/49` cumulative RedeemedNet findings closed, `0` open; `92/92` dual-OS workspace tests PASS with `RUSTFLAGS="-D warnings"`).**
+
+### 7.1 Wave 6 — External Red-Team Admin-Surface Hardening (`F15`)
+
+Following an external unconstrained red-team review targeting proxied backend admin interfaces, `rnet-proxy` was hardened with fail-closed defaults so administrative credentials and endpoints are never reachable over public reverse-proxy paths (`crates/rnet-stack/src/{proxy_http.rs, proxy_runtime.rs, bin/rnet-proxy-{origin,gateway}.rs}`, `deploy/systemd/rnet-proxy-*.service`):
+
+- **Default-Strip `X-Admin-Token`:** Removed `"x-admin-token"` from `DEFAULT_ALLOWED_REQ_HEADERS` in `proxy_http.rs` (while keeping it in `SENSITIVE_HEADERS` and `SINGLETON_REQ_HEADERS` so explicit `--extra-allowed-req-headers` opt-in remains `Drop`-zeroized, `Debug`-redacted, and duplicate-rejected).
+- **Triple-Layer `--denied-path-prefixes` Non-Oracle `404`:** Added case-insensitive segment-boundary `denied_path_prefixes` (configured with `--denied-path-prefixes /admin` in `deploy/systemd/rnet-proxy-{origin,gateway}.service`), enforced independently at **all three layers**:
+  1. Gateway HTTP ingress (`parse_request_head_bytes` — returns uniform non-oracle `404 Not Found` *before* reading any POST body),
+  2. Origin `RPRQ` wire decode (`ProxyRequest::decode_wire`), and
+  3. Origin loopback egress (`forward_loopback_http` — zero connections opened to upstream).
+- **Automated Proofs:** `proxy_http::tests::f15_strips_admin_token_by_default_and_blocks_denied_path_prefixes` and `tests/proxy_and_stream_gates.rs` prove `/admin`, `/admin/`, `/admin/issue`, `/ADMIN/issue`, `/Admin/Foo?x=1` return uniform `404` with `0` upstream hits, `GET /health` with `X-Admin-Token` strips the header (`0` upstream sightings), and `/administrator-info` is not false-positived.
+
+### 7.2 Wave 7 — Sovereign `.rnet` OS Split-DNS Daemon (`rnet-dnsd`, 4 Findings)
+
+Wave 7 added the standing sovereign `.rnet` OS resolver daemon (`crates/rnet-name/src/{dnsd.rs, bin/rnet-dnsd.rs}`, `tests/dnsd_gates.rs`, `deploy/systemd/rnet-dnsd.service`), bridging standard OS DNS stubs (`systemd-resolved ~rnet`, Windows NRPT, macOS `/etc/resolver/rnet`) onto the full cryptographic `rnet-name` pipeline (`ZoneAuthority` -> 256-bit `SparseMerkleTree` -> 2/3 `WitnessPolicy` quorum STHs -> blinded AEAD `DhtCluster` -> `SovereignResolver` -> opt-in `LegacyDnsStub`, failing closed on non-loopback binds and returning `RCODE 5 REFUSED` for all non-`.rnet` queries). Independent red-team review (`redteam-2`) caught **4 concrete findings** (`FINDING-DNSD-1..4`, 2 HIGH, 2 MEDIUM) — all 4 remediated and independently verified (`13/13` `rnet-name` tests PASS across `default`, `--no-default-features`, and `--release`):
+
+| ID | Sev | Gate(s) | File / Surface | Root Cause & Exploit Scenario | Remediation Implemented | Proof Test |
+| :--- | :---: | :---: | :--- | :--- | :--- | :--- |
+| **`FINDING-DNSD-1`** | **HIGH** | `SEC-NAME-05` | `crates/rnet-name/src/{legacy_dns,dnsd}.rs` | **Weakened global UDP amplification ceiling (`3x -> 6x`) & non-loopback reflection risk:** `LegacyDnsStub::with_config` widened its hard clamp from `1..=3` to `1..=6` even for `LegacyTxtFormat::Full`, and `DnsdEngine::new` set `max_udp_amplification_ratio: 6` even under `--allow-non-loopback`, turning a 24B spoofed `a.rnet` `TXT` query into a `4.08x` UDP amplifier. | Restored strict `1..=3` hard clamp for `LegacyTxtFormat::Full` (permitting `1..=5` only for compact `LegacyTxtFormat::CompactProof`), and forced `max_udp_amplification_ratio = 2` whenever `config.allow_non_loopback == true` (emitting `TC=1` on short-name `TXT`). | `tests/dnsd_gates.rs::dnsd_fail_closed_defaults_non_loopback_guard_zone_caps_and_auto_refresh` |
+| **`FINDING-DNSD-2`** | **HIGH** | `SEC-NAME-03`, `SEC-NAME-04` | `crates/rnet-name/src/dnsd.rs` (`DnsdEngine::new`, `maybe_refresh`) | **Multi-level zone capacity exhaustion & unthrottled 5 Hz refresh error loop:** Inherited `max_keys_per_as = 512` caused valid 200-entry 3-level `.rnet` zones (600 DHT keys <= `MAX_ZONE_FILE_ENTRIES = 256`) to fail with `CapacityExceeded`; partial refresh failures retried every `200ms` (5 Hz), exhausting `MAX_STH_LOG_LEAVES = 4096` in ~13 minutes. | Configured `max_stored_keys: 4_096, max_keys_per_as: 2_048` in `DnsdEngine::new` and enforced `REFRESH_FAILURE_COOLDOWN_SECS = 5` backoff in `maybe_refresh`. | `tests/dnsd_gates.rs::dnsd_200_entry_multi_level_zone_loads_and_resolves` (`200` 3-level entries = 600 keys + 401 zones) |
+| **`FINDING-DNSD-3`** | **MED** | `SEC-NAME-05` | `crates/rnet-name/src/{dnsd,legacy_dns}.rs` | **Arbitrary non-OPT Additional records accepted in DNS queries:** `handle_udp_datagram` and `LegacyDnsStub` checked `ANCOUNT == 0 && NSCOUNT == 0`, but accepted up to 64 arbitrary stuffed non-OPT Additional RRs (`A`/`TXT`/`CNAME`). | Enforced RFC 6891 query Additional hygiene (`additionals.len() <= 1` and root `QTYPE_OPT` only) across `DnsdEngine::handle_udp_datagram`, `LegacyDnsStub::handle_udp_query`, and `handle_doh_query`, silently dropping stuffed queries (`0B` emitted). | `tests/dnsd_gates.rs::dnsd_live_udp_loopback_e2e_and_blinded_dht_privacy` (valid EDNS0 `OPT` passes; stuffed `A`, double-`OPT`, non-root `OPT` dropped) |
+| **`FINDING-DNSD-4`** | **MED** | `SEC-CORE-05`, `SEC-CORE-06` | `crates/rnet-name/src/dnsd.rs` (`load_zone_file`, `generate_dnsd_keydir`) | `load_zone_file` lacked `O_NOFOLLOW` against symlink-swap TOCTOU; `generate_dnsd_keydir` lacked explicit `0o700` dir ACL enforcement on Unix and zero-overwrite scrub before unlinking partial keyfiles on rollback. | Added pure-safe Linux `O_NOFOLLOW` (`custom_flags(0x20000)`) + non-Linux symlink check + open-fd `is_file()` + `Read::take(65_537)` in `load_zone_file`; enforced `0o700` dir ACL and zero-overwrite + `sync_all` rollback scrub (`scrub_and_remove_file`) in `generate_dnsd_keydir`. | `tests/dnsd_gates.rs` + line-by-line audit |

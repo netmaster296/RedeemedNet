@@ -819,7 +819,42 @@ impl NameResolver for SovereignResolver {
                         valid_until_unix: signed.record.expiration_unix,
                         epoch: signed.record.epoch,
                     }),
-                    ZoneEntry::Delegation(_) => Err(NameError::NotFound),
+                    ZoneEntry::Delegation(del) => {
+                        // RFC 9498 / DNS subzone apex resolution: when a leaf label is a
+                        // delegated subzone, resolve its `@` apex record inside `child_zone`!
+                        depth += 1;
+                        if depth > MAX_DELEGATION_DEPTH {
+                            return Err(NameError::DelegationDepthExceeded);
+                        }
+                        let child_zone = del.delegation.child_zone;
+                        let child_policy = if !del.delegation.child_witnesses.is_empty() {
+                            WitnessPolicy::new(
+                                del.delegation.child_witnesses,
+                                del.delegation.child_witness_threshold as usize,
+                            )?
+                        } else {
+                            current_policy.clone()
+                        };
+                        let (apex_entry, _) = self.resolve_single_label(
+                            &child_zone,
+                            &child_policy,
+                            APEX_LABEL,
+                            now_unix,
+                        )?;
+                        match apex_entry {
+                            ZoneEntry::Endpoint(signed) => Ok(ResolvedRecord {
+                                name: canonical_full,
+                                target_node: signed.record.target_node,
+                                target_as: signed.record.target_as,
+                                ed25519_pub: signed.record.ed25519_pub,
+                                x25519_pub: signed.record.x25519_pub,
+                                locator_hint: signed.record.locator_hint,
+                                valid_until_unix: signed.record.expiration_unix,
+                                epoch: signed.record.epoch,
+                            }),
+                            ZoneEntry::Delegation(_) => Err(NameError::NotFound),
+                        }
+                    }
                 };
             }
         }

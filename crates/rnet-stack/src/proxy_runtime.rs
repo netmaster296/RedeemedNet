@@ -230,6 +230,8 @@ pub struct ProxyOriginConfig {
     pub max_req_body_bytes: usize,
     pub max_resp_body_bytes: usize,
     pub upstream_timeout: Duration,
+    pub denied_path_prefixes: Vec<String>,
+    pub extra_allowed_req_headers: Vec<String>,
 }
 
 impl ProxyOriginConfig {
@@ -237,6 +239,8 @@ impl ProxyOriginConfig {
         ProxyIngressConfig::new(&self.allowed_hosts)
             .and_then(|c| c.with_max_req_body_bytes(self.max_req_body_bytes))
             .and_then(|c| c.with_max_resp_body_bytes(self.max_resp_body_bytes))
+            .and_then(|c| c.with_denied_path_prefixes(&self.denied_path_prefixes))
+            .and_then(|c| c.with_extra_allowed_req_headers(&self.extra_allowed_req_headers))
             .and_then(|c| c.with_io_timeout(self.upstream_timeout))
             .map_err(|e| StackError::Bootstrap(e.to_string()))
     }
@@ -1109,6 +1113,9 @@ fn handle_proxy_origin_datagram(
                 if !path.starts_with('/') {
                     return Err(400);
                 }
+                if ingress_cfg.is_path_denied(path) {
+                    return Err(404);
+                }
                 let manifest_hex = req_frame
                     .headers
                     .iter()
@@ -1284,6 +1291,7 @@ fn handle_proxy_origin_datagram(
                         let result =
                             match forward_loopback_http(upstream_addr, &proxy_req, &icfg, timeout) {
                                 Ok(r) => Ok(r),
+                                Err(ProxyHttpError::NotFound) => Err(404),
                                 Err(ProxyHttpError::GatewayTimeout) => Err(504),
                                 Err(_) => Err(502),
                             };
@@ -1435,6 +1443,8 @@ pub struct ProxyGatewayConfig {
     pub max_resp_body_bytes: usize,
     pub http_io_timeout: Duration,
     pub fetch_timeout: Duration,
+    pub denied_path_prefixes: Vec<String>,
+    pub extra_allowed_req_headers: Vec<String>,
 }
 
 impl ProxyGatewayConfig {
@@ -1442,6 +1452,8 @@ impl ProxyGatewayConfig {
         ProxyIngressConfig::new(&self.allowed_hosts)
             .and_then(|c| c.with_max_req_body_bytes(self.max_req_body_bytes))
             .and_then(|c| c.with_max_resp_body_bytes(self.max_resp_body_bytes))
+            .and_then(|c| c.with_denied_path_prefixes(&self.denied_path_prefixes))
+            .and_then(|c| c.with_extra_allowed_req_headers(&self.extra_allowed_req_headers))
             .and_then(|c| c.with_io_timeout(self.http_io_timeout))
             .map_err(|e| StackError::Bootstrap(e.to_string()))
     }

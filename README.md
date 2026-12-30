@@ -2,7 +2,7 @@
 
 **RedeemedNet** is a clean-room Rust + x86_64 inline-assembly networking suite that replaces every remaining legacy Internet layer—**L2 (Ethernet/ARP/STP)**, **L3 (IP/BGP/NAT)**, **L5.5 (DNS/WebPKI)**, and **L7 (HTTP/Cookies)**—and links end-to-end with **`netmaster296/newnet`** (L4/L5) and **`RedeemedAegis`** (L7 Edge Cloud), verified live across Windows (`x86_64-pc-windows-msvc`) and Linux (`x86_64-unknown-linux-gnu`).
 
-> **License:** `GPL-3.0-only` | **Memory Safety:** `#![forbid(unsafe_code)]` across 6 of 7 crates and across **all 7 crates** under `--no-default-features` | **Security Audit:** **43/43 Gates PASS, 45/45 Findings Remediated (0 Open)** | **Tests:** **86/86 PASS** (Win64 MSVC + Linux x86_64 GNU, 0 warnings).
+> **License:** `GPL-3.0-only` | **Memory Safety:** `#![forbid(unsafe_code)]` across 6 of 7 crates and across **all 7 crates** under `--no-default-features` | **Security Audit:** **43/43 Gates PASS, 49/49 Findings Remediated (0 Open)** | **Tests:** **92/92 PASS** (Win64 MSVC + Linux x86_64 GNU, 0 warnings).
 
 ---
 
@@ -44,13 +44,13 @@ flowchart TD
 | **`rnet-core`** | Ad-hoc parsing & key handling | `RNAR` | `#![forbid(unsafe_code)]` | `RnetIdentity` (Ed25519+X25519, `newnet` exact-key binding, `0600`/`icacls` keyfiles), bounded big-endian `WireReader`/`WireWriter`, `ForwardSecretRatchet`, `ReplayWindow256`, rotating `CookieEngine`, cross-layer traits |
 | **`rnet-l2`** | Ethernet / ARP / STP / MACsec | `RNL2` | `#![forbid(unsafe_code)]` | Stateless anti-amplification cookies (`0.28x`), Quad-DH + Ed25519 mutual link auth, `ForwardSecretRatchet` + header AAD, strict symmetric uRPF, broadcast-free Dijkstra ECMP DAG + `hop_limit` |
 | **`rnet-l3`** | IPv4/IPv6 / BGP-4 / NAT | `RNL3` | `#![forbid(unsafe_code)]` | Chained Ed25519 Path Construction Beacons (PCBs), per-AS `wc_mac_m127` Hop Fields, stateless line-rate `BorderRouter`, mandatory `AsHostCert` source auth, `JurisdictionTag` geofencing, `LegacyBorderTranslator` (AVX2 LPM) |
-| **`rnet-name`** | DNS / DNSSEC / WebPKI CAs | `RNNM` | `#![forbid(unsafe_code)]` | Self-certifying zones, blinded BLAKE3 + ChaCha20-Poly1305 DHT storage, signed S/Kademlia RPC challenges + AS-diverse k-buckets, 256-bit SMT + witness-quorum STHs + RFC 6962 consistency/tip proofs, opt-in hardened `:53`/DoH bridge |
+| **`rnet-name`** | DNS / DNSSEC / WebPKI CAs | `RNNM` | `#![forbid(unsafe_code)]` | Self-certifying zones, blinded BLAKE3 + ChaCha20-Poly1305 DHT storage, signed S/Kademlia RPC challenges + AS-diverse k-buckets, 256-bit SMT + witness-quorum STHs + RFC 6962 consistency/tip proofs, plus standing `.rnet` OS split-DNS daemon (`rnet-dnsd`) |
 | **`rnet-app`** | HTTP/1.1 / Cookies / Bearer | `RNAP` | `#![forbid(unsafe_code)]` | Ed25519 + Macaroon strictly monotonic attenuable capabilities bound to `(holder, audience, session)`, incremental per-chunk BLAKE3 Merkle streaming, bounded `AppStreamMux`, hardened `AegisBridgeAdapter` |
 | **`rnet-stack`** | OS socket glue | `RNST` | `#![forbid(unsafe_code)]` | Unified 7-layer composition, `NewnetSessionAdapter` (Wire v2 BBRv1), `AegisAppBridge`/`AegisTunnelBridge` (`AGT2`), `HolepunchUdpCarrier`, `rnet-live` 2-machine runner, plus standing 7-layer static-site (`rnet-site-*`), dynamic reverse-proxy (`rnet-proxy-*`), and zero-RAM multi-GB Range streaming (`rnet-stream-*`) daemons |
 
 ---
 
-## Dual-OS Verification & Test Matrix (`86/86 PASS`, `0` Warnings)
+## Dual-OS Verification & Test Matrix (`92/92 PASS`, `0` Warnings)
 
 Verified under `RUSTFLAGS="-D warnings"` across **default (`asm-accel`)**, **`--no-default-features` (`forbid(unsafe_code)`)**, and **`--release` (`-O3`, thin LTO)** on both **Windows 11 x64 MSVC** (`rustc 1.99.0`) and **Ubuntu 24.04 Linux x86_64 GNU** (`rustc 1.101.0`):
 
@@ -60,10 +60,10 @@ Verified under `RUSTFLAGS="-D warnings"` across **default (`asm-accel`)**, **`--
 | `rnet-core` | 6 | 3 (`FINDING-CORE-1..3`) | PASS | PASS |
 | `rnet-l2` | 10 | 3 (`FINDING-L2-1..3`) | PASS | PASS |
 | `rnet-l3` | 10 | 2 (`FINDING-L3-1..2`) | PASS | PASS |
-| `rnet-name` | 8 | 5 (`FINDING-NAME-1..4`, `2b`) | PASS | PASS |
+| `rnet-name` | 13 | 9 (`FINDING-NAME-1..4`, `2b`, `FINDING-DNSD-1..4`) | PASS | PASS |
 | `rnet-app` | 9 | 4 (`FINDING-APP-1..4`) | PASS | PASS |
-| `rnet-stack` | 37 | 27 (`FINDING-STACK-1..6`, `W4-1..9`, `W5-1..4`, `W5S-1..4`, `W5P-1..4`) | PASS | PASS |
-| **Total** | **86** | **45 / 45 Remediated (0 Open)** | **86/86 PASS** | **86/86 PASS** |
+| `rnet-stack` | 38 | 27 (`FINDING-STACK-1..6`, `W4-1..9`, `W5-1..4`, `W5S-1..4`, `W5P-1..4`) + `F15` | PASS | PASS |
+| **Total** | **92** | **49 / 49 Remediated (0 Open)** | **92/92 PASS** | **92/92 PASS** |
 
 ---
 
@@ -202,11 +202,49 @@ cargo run --release -p rnet-stack --bin rnet-stream-gateway -- \
   --identity-key /etc/redeemednet/stream-gateway.key --peer-pub /etc/redeemednet/stream-origin.pub
 ```
 
-Hardened systemd templates for both pairs live in [deploy/systemd/](deploy/systemd/) (`rnet-proxy-{origin,gateway}.service`, `rnet-stream-{origin,gateway}.service`).
+Hardened systemd templates for both pairs live in [deploy/systemd/](deploy/systemd/) (`rnet-proxy-{origin,gateway}.service`, `rnet-stream-{origin,gateway}.service`, enforcing `--denied-path-prefixes /admin` and default-stripping `X-Admin-Token` on `rnet-proxy`).
+
+### OS-Level `.rnet` Split-DNS (`rnet-dnsd`)
+
+Resolve sovereign `.rnet` domains natively from any OS browser or CLI (`curl`, `dig`, `Resolve-DnsName`) over the full cryptographic `rnet-name` pipeline (blinded AEAD DHT + 256-bit SMT + 2/3 witness-quorum STHs) while leaving all normal Internet DNS 100% untouched (`RCODE 5 REFUSED` for any non-`.rnet` query):
+
+```bash
+# 1. Generate persistent owner-only (0600 / icacls) zone & witness keys
+cargo run --release -p rnet-name --bin rnet-dnsd -- --keygen-dir /etc/redeemednet/dns-keys
+
+# 2. Write a zone file (<= 64 KiB, <= 256 entries): "<name.rnet> <ip> <port> <as_id>"
+cat <<'EOF' > /etc/redeemednet/rnet.zone
+example.rnet 192.0.2.10 19080 64512
+api.example.rnet 198.51.100.20 443 64513
+EOF
+
+# 3. Run the loopback-locked sovereign resolver (explicit --enable-legacy-dns opt-in required)
+cargo run --release -p rnet-name --bin rnet-dnsd -- \
+  --zone-file /etc/redeemednet/rnet.zone --key-dir /etc/redeemednet/dns-keys \
+  --bind 127.0.0.1:19053 --enable-legacy-dns
+```
+
+Wire OS split-DNS strictly for `.rnet` only:
+- **Linux (`systemd-resolved`):** Bind a dedicated dummy link (`rnet0`) and route only `~rnet` to `127.0.0.1:19053` (systemd template in [deploy/systemd/rnet-dnsd.service](deploy/systemd/rnet-dnsd.service)):
+  ```bash
+  sudo ip link add rnet0 type dummy && sudo ip link set rnet0 up
+  sudo resolvectl dns rnet0 127.0.0.1:19053 && sudo resolvectl domain rnet0 '~rnet'
+  dig @127.0.0.1 -p 19053 TXT example.rnet +short   # v=rnet1 ... smt=verified
+  ```
+- **Windows (NRPT — elevated PowerShell):** Run `rnet-dnsd.exe` on `--bind 127.0.0.1:53`, then register a `.rnet`-only Name Resolution Policy Table rule:
+  ```powershell
+  Add-DnsClientNrptRule -Namespace ".rnet" -NameServers "127.0.0.1"
+  Resolve-DnsName -Name example.rnet
+  ```
+- **macOS (`/etc/resolver/rnet`):**
+  ```bash
+  sudo mkdir -p /etc/resolver
+  printf 'nameserver 127.0.0.1\nport 19053\n' | sudo tee /etc/resolver/rnet
+  ```
 
 ---
 
 ## Documentation
 
 - **Protocol & Architecture Specification:** [docs/SPEC.md](docs/SPEC.md) — wire magic bytes, framing rules, cryptographic domain separation, dual-backend ABI discipline, and cross-layer trait contracts.
-- **Adversarial Security Audit Report:** [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) — all **43/43** passing security gates, all **45/45** adversarial findings caught and remediated with 1:1 proof tests, and the live Windows <-> Linux wire proof transcript.
+- **Adversarial Security Audit Report:** [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) — all **43/43** passing security gates, all **49/49** adversarial findings caught and remediated with 1:1 proof tests, and the live Windows <-> Linux wire proof transcript.
