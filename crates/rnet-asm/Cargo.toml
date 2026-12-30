@@ -2,7 +2,7 @@
 name = "rnet-asm"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "Dual-backend x86_64 inline-assembly hot-path kernels and lock-free SPSC packet ring for RedeemedNet (with pure-safe forbid(unsafe_code) fallback)."
 

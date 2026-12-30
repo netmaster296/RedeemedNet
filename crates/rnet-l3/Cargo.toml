@@ -2,7 +2,7 @@
 name = "rnet-l3"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "RedeemedNet L3 path-aware SCION-style network layer replacing IP/BGP/NAT."
 

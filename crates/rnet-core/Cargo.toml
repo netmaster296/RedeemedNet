@@ -2,7 +2,7 @@
 name = "rnet-core"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "Zero-panic, zero-circular-dep cryptographic identities, bounded wire framing, RFC 6479 anti-replay, forward-secret ratchet, stateless cookies, and cross-layer traits for RedeemedNet."
 

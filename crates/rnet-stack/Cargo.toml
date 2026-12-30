@@ -2,7 +2,7 @@
 name = "rnet-stack"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "RedeemedNet unified full-stack daemon, newnet/RedeemedAegis bridge, and live 2-machine runner."
 

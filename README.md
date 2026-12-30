@@ -2,7 +2,7 @@
 
 **RedeemedNet** is a clean-room Rust + x86_64 inline-assembly networking suite that replaces every remaining legacy Internet layer—**L2 (Ethernet/ARP/STP)**, **L3 (IP/BGP/NAT)**, **L5.5 (DNS/WebPKI)**, and **L7 (HTTP/Cookies)**—and links end-to-end with **`netmaster296/newnet`** (L4/L5) and **`RedeemedAegis`** (L7 Edge Cloud), verified live across Windows (`x86_64-pc-windows-msvc`) and Linux (`x86_64-unknown-linux-gnu`).
 
-> **License:** `GPL-3.0-only` | **Memory Safety:** `#![forbid(unsafe_code)]` across 6 of 7 crates and across **all 7 crates** under `--no-default-features` | **Security Audit:** **43/43 Gates PASS, 49/49 Findings Remediated (0 Open)** | **Tests:** **92/92 PASS** (Win64 MSVC + Linux x86_64 GNU, 0 warnings).
+> **License:** `PR-SCL v1.0` (Network-Copyleft, Anti-Capture Edition — see [`LICENSE`](LICENSE)) | **Memory Safety:** `#![forbid(unsafe_code)]` across 6 of 7 crates and across **all 7 crates** under `--no-default-features` | **Security Audit:** **43/43 Gates PASS, 49/49 Findings Remediated (0 Open)** | **Tests:** **92/92 PASS** (Win64 MSVC + Linux x86_64 GNU, 0 warnings).
 
 ---
 

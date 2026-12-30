@@ -2,7 +2,7 @@
 name = "rnet-l2"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "RedeemedNet L2 mutually authenticated, broadcast-free, loop-free multipath link fabric replacing Ethernet/ARP/STP/802.1Q/MACsec."
 
