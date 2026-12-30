@@ -8,19 +8,19 @@
 
 Every crate in **RedeemedNet** was audited independently against a **43-gate Adversarial Security Contract (`v1.0`)** spanning assembly ABI/constant-time verification (`-O3` release `.s` disassembly), cryptographic domain separation, wire-parser DoS bounds, keyfile ACL/TOCTOU safety, forwarding/routing spoofing, blinded DHT/SMT anti-equivocation, capability attenuation, and live cross-machine mutual authentication.
 
-During adversarial code review, exploit authoring, and live cross-host staging across Passes 1, 2, 2A, 2B, 4A, and 4B (all 7 workspace crates, the standing static-site origin & gateway daemons, and live Windows <-> Linux cross-host execution), independent red-team auditors (`redteam` + `redteam-2`) uncovered **33 concrete security findings**:
+During adversarial code review, exploit authoring, and live cross-host staging across Passes 1, 2, 2A, 2B, 4A, 4B, 5A, and 5B (all 7 workspace crates, standing static-site, dynamic reverse-proxy, and multi-GB Range streaming daemons, and live Windows <-> Linux cross-host execution), independent red-team auditors (`redteam` + `redteam-2`) uncovered **45 concrete security findings**:
 
 | Severity | Found | Remediated & Re-Audited | Open |
 | :--- | :---: | :---: | :---: |
-| **CRITICAL** | 3 | 3 | 0 |
-| **HIGH** | 18 | 18 | 0 |
-| **MEDIUM** | 10 | 10 | 0 |
+| **CRITICAL** | 4 | 4 | 0 |
+| **HIGH** | 24 | 24 | 0 |
+| **MEDIUM** | 15 | 15 | 0 |
 | **LOW** | 2 | 2 | 0 |
-| **Total** | **33** | **33** | **0** |
+| **Total** | **45** | **45** | **0** |
 
 - **All 43 of 43 Security Contract Gates PASS** (`SEC-ALL-01..04`, `SEC-ASM-01..07`, `SEC-CORE-01..07`, `SEC-L2-01..06`, `SEC-L3-01..06`, `SEC-NAME-01..05`, `SEC-APP-01..04`, `SEC-STACK-01..04`).
-- **All 33 of 33 adversarial findings** (24 core/stack + 9 Wave 4 site origin & HTTP/1.1 gateway findings `FINDING-W4-1..9`) have been remediated in code, locked down with named automated exploit/proof tests, and independently re-audited clean.
-- **76/76 workspace tests pass with 0 warnings** (`RUSTFLAGS="-D warnings"`) across **default (`asm-accel`)**, **`--no-default-features` (`forbid(unsafe_code)`)**, and **`--release` (`-O3`, thin LTO)** on **BOTH** Windows x64 MSVC (`rustc 1.99.0`) and Linux x86_64 GNU (`rustc 1.101.0`), plus verified live end-to-end across Windows (`192.0.2.10`) <-> Linux (`198.51.100.20`) over real LAN UDP sockets ([Section 4](#4-phase-2b-live-2-machine-wire-audit--final-metrics) & [Section 5](#5-wave-4-static-site-origin--hardened-http11-gateway-audit-pass-4a--4b)).
+- **All 45 of 45 adversarial findings** (24 core/stack + 9 Wave 4 static-site `FINDING-W4-1..9` + 12 Wave 5 dynamic proxy & zero-RAM Range streaming `FINDING-W5-1..4`, `FINDING-W5S-1..4`, `FINDING-W5P-1..4`) have been remediated in code, locked down with named automated exploit/proof tests, and independently re-audited clean.
+- **86/86 workspace tests pass with 0 warnings** (`RUSTFLAGS="-D warnings"`) across **default (`asm-accel`)**, **`--no-default-features` (`forbid(unsafe_code)`)**, and **`--release` (`-O3`, thin LTO)** on **BOTH** Windows x64 MSVC (`rustc 1.99.0`) and Linux x86_64 GNU (`rustc 1.101.0`), plus verified live end-to-end across Windows (`192.0.2.10`) <-> Linux (`198.51.100.20`) over real LAN UDP sockets ([Section 4](#4-phase-2b-live-2-machine-wire-audit--final-metrics), [Section 5](#5-wave-4-static-site-origin--hardened-http11-gateway-audit-pass-4a--4b), & [Section 6](#6-wave-5-dynamic-reverse-proxy--zero-ram-multi-gb-streaming-audit-pass-5a--5b)).
 
 ---
 
@@ -30,10 +30,10 @@ During adversarial code review, exploit authoring, and live cross-host staging a
 
 | Gate ID | Requirement | Status | Verification Evidence |
 | :--- | :--- | :---: | :--- |
-| **`SEC-ALL-01`** | Dual-backend green build (`default` + `--no-default-features` + `--release`, 0 warnings) on Win64 MSVC & Linux x86_64 GNU | **PASS** | **76/76 tests, 0 warnings** (`RUSTFLAGS="-D warnings"`) across `default`, `--no-default-features`, and `--release` on BOTH Win64 MSVC (`rustc 1.99.0`) and Linux x86_64 GNU (`rustc 1.101.0`) |
-| **`SEC-ALL-02`** | Zero `unsafe` outside `rnet-asm`; `rnet-asm` enforces `#![cfg_attr(not(feature = "asm-accel"), forbid(unsafe_code))]` | **PASS** | `#![forbid(unsafe_code)]` enforced at crate root of all 6 non-ASM crates, all binaries (`rnet-live`, `rnet-site-origin`, `rnet-site-gateway`), and `rnet-asm` under `--no-default-features` |
-| **`SEC-ALL-03`** | Fail-closed defaults & non-oracle untrusted wire errors (no topology/key/signature/rule leaks) | **PASS** | Opaque wire error codes (`L2Error`/`L3Error`/`WireRpcErrorCode`/uniform `403 access denied`/non-oracle `AegisAppBridge` & `http_ingress` responses), redacted `Debug` |
-| **`SEC-ALL-04`** | 1:1 automated exploit/proof test (or `-O3` disassembly check) for every gate | **PASS (43/43)** | 76 automated security proof tests + `-O3` `.s` disassembly verification + live Windows <-> Linux wire & static-site staging runs |
+| **`SEC-ALL-01`** | Dual-backend green build (`default` + `--no-default-features` + `--release`, 0 warnings) on Win64 MSVC & Linux x86_64 GNU | **PASS** | **86/86 tests, 0 warnings** (`RUSTFLAGS="-D warnings"`) across `default`, `--no-default-features`, and `--release` on BOTH Win64 MSVC (`rustc 1.99.0`) and Linux x86_64 GNU (`rustc 1.101.0`) |
+| **`SEC-ALL-02`** | Zero `unsafe` outside `rnet-asm`; `rnet-asm` enforces `#![cfg_attr(not(feature = "asm-accel"), forbid(unsafe_code))]` | **PASS** | `#![forbid(unsafe_code)]` enforced at crate root of all 6 non-ASM crates, all 7 binaries (`rnet-live`, `rnet-{site,proxy,stream}-{origin,gateway}`), and `rnet-asm` under `--no-default-features` |
+| **`SEC-ALL-03`** | Fail-closed defaults & non-oracle untrusted wire errors (no topology/key/signature/rule leaks) | **PASS** | Opaque wire error codes (`L2Error`/`L3Error`/`WireRpcErrorCode`/uniform `403 access denied`/non-oracle `AegisAppBridge`, `http_ingress`, `proxy_http`, & `stream_fs` responses), redacted `Debug` |
+| **`SEC-ALL-04`** | 1:1 automated exploit/proof test (or `-O3` disassembly check) for every gate | **PASS (43/43)** | 86 automated security proof tests + `-O3` `.s` disassembly verification + live Windows <-> Linux wire & standing-daemon runs |
 
 ### 1.2 `rnet-asm` Gates (`SEC-ASM-01..07`) — **SIGNED OFF (6/6 tests, Win64 + Linux GNU)**
 
@@ -100,7 +100,7 @@ During adversarial code review, exploit authoring, and live cross-host staging a
 | **`SEC-APP-03`** | Domain-separated BLAKE3 Merkle chunk tamper, truncation, swap & leaf-as-internal substitution detection (incremental per-chunk) | **PASS** | `sec_app_03_*` |
 | **`SEC-APP-04`** | Framing, memory DoS & HTTP-bridge smuggling immunity (pre-alloc caps, Slowloris reaper, transactional mux rollback, per-token/holder `MaxUses` quotas, `Drop` zeroize, strict ASCII/CL) | **PASS** | `sec_app_04_dedup_path_index_rpc_quota_and_nonce_flood_isolation`, `sec_app_04_drop_zeroization_debug_redaction_and_end_to_end_server`, `sec_app_04_framing_oom_caps_caveat_depth_header_flood_and_slow_streams`, `sec_app_04_control_byte_smuggling_and_aegis_bridge_hardening` (`[FINDING-APP-1..4]`) |
 
-### 1.8 `rnet-stack` Gates (`SEC-STACK-01..04`) — **SIGNED OFF (27/27 tests, Win64 + Linux GNU + Live LAN & Staging Proofs)**
+### 1.8 `rnet-stack` Gates (`SEC-STACK-01..04`) — **SIGNED OFF (37/37 tests, Win64 + Linux GNU + Live LAN & Daemon Proofs)**
 
 | Gate ID | Requirement | Status | Verification Evidence |
 | :--- | :--- | :---: | :--- |
@@ -188,7 +188,7 @@ Verified with `cargo test` (`default`, `--no-default-features`, `--release`) and
 
 ### 4.1 Dual-OS Full 7-Crate Workspace Test Matrix (`RUSTFLAGS="-D warnings"`)
 
-All 7 workspace crates (including the Wave 4 site origin & gateway modules) were verified bit-for-bit SHA-256 identical across Windows and Linux and passed with **0 warnings** across all three build profiles:
+All 7 workspace crates (including Wave 4 static-site and Wave 5 dynamic reverse-proxy & zero-RAM Range streaming modules) were verified bit-for-bit SHA-256 identical across Windows and Linux and passed with **0 warnings** across all three build profiles:
 
 | Crate | Tests | Win64 MSVC (`default` / `--no-default-features` / `--release`) | Linux x86_64 GNU (`default` / `--no-default-features` / `--release`) |
 | :--- | :---: | :---: | :---: |
@@ -198,8 +198,8 @@ All 7 workspace crates (including the Wave 4 site origin & gateway modules) were
 | `rnet-l3` | 10 | PASS (0 warnings) | PASS (0 warnings) |
 | `rnet-name` | 8 | PASS (0 warnings) | PASS (0 warnings) |
 | `rnet-app` | 9 | PASS (0 warnings) | PASS (0 warnings) |
-| `rnet-stack` | 27 | PASS (0 warnings) | PASS (0 warnings) |
-| **Total** | **76** | **76 / 76 PASS** | **76 / 76 PASS** |
+| `rnet-stack` | 37 | PASS (0 warnings) | PASS (0 warnings) |
+| **Total** | **86** | **86 / 86 PASS** | **86 / 86 PASS** |
 
 ### 4.2 Live 2-Machine Cross-Host Wire Proof (`Windows 192.0.2.10` <-> `Linux 198.51.100.20`, RFC 5737 Doc IPs)
 
@@ -249,3 +249,38 @@ All 77+ tracked repository files (and the clean squashed release history) were a
 - **0** private/RFC 1918 LAN IPs, VPN addresses, SSH usernames, internal machine hostnames, local user paths, internal service names, or production ports (`RFC 5737` documentation IPs `192.0.2.x` / `198.51.100.x` and generic `example.com` / `User=rnet` / `/srv/example-site` templates used throughout).
 - **0** hardcoded secrets, PEM blocks, private keys, or non-test `from_seed` calls across all 7 crates' production `src/` files.
 - Full canonical FSF `GPL-3.0-only` `LICENSE` and strict `.gitignore` (`*.key`, `*.pem`, `*.tmp`, `*.secret`, `*.pub`, `.env*`).
+
+---
+
+## 6. Wave 5 Dynamic Reverse-Proxy & Zero-RAM Multi-GB Streaming Audit (Pass 5A & 5B)
+
+**Status:** **SIGNED OFF (`12/12` Wave 5 findings remediated & verified; `45/45` cumulative RedeemedNet findings closed, `0` open; `86/86` dual-OS workspace tests PASS with `RUSTFLAGS="-D warnings"`).**
+
+Wave 5 expanded RedeemedNet from static sites to **full dynamic HTTP/1.1 API/webhook reverse proxying** (`proxy_http.rs`, `proxy_runtime.rs`, `rnet-proxy-{origin,gateway}.rs`, `deploy/systemd/rnet-proxy-*.service`) and **zero-RAM multi-GB resumable `Range`/`206` BLAKE3 Merkle streaming** (`stream_fs.rs`, `stream_runtime.rs`, `rnet-stream-{origin,gateway}.rs`, `deploy/systemd/rnet-stream-*.service`, plus `newnet_adapter.rs` incremental deframing and `rnet-app/src/merkle.rs` `Drop` zeroization). Independent parallel red-team audits (`Pass 5A` by `redteam` on `proxy_http.rs` + `stream_fs.rs`, `Pass 5B` stream slice by `redteam-2`, and `Pass 5B` proxy slice by `redteam`) uncovered **12 concrete findings** (1 CRITICAL, 6 HIGH, 5 MEDIUM) — all 12 remediated and proven with automated regression tests:
+
+### 6.1 Pass 5A — `proxy_http.rs` & `stream_fs.rs` (4 Findings)
+
+| ID | Sev | Gate(s) | File / Surface | Root Cause & Exploit Scenario | Remediation Implemented | Proof Test |
+| :--- | :---: | :---: | :--- | :--- | :--- | :--- |
+| **`FINDING-W5-1`** | **HIGH** | `SEC-APP-04` | `crates/rnet-stack/src/proxy_http.rs` (`DeadlineReader`, `forward_loopback_http`) | `SO_RCVTIMEO` was set only once per connection, allowing a slow peer/upstream trickling 1 byte before timeout to extend blocking reads to `2x` timeout or pin ingress slots via dribble-Slowloris. | Added `TcpDeadlineReader<'a>` tightening `SO_RCVTIMEO` to `remaining.max(1ms)` before every kernel read and aborting immediately at `deadline`; wired into `forward_loopback_http` and `read_proxy_http_request_from_tcp`. | `proxy_http::tests::tcp_deadline_reader_defeats_live_loopback_dribble_slowloris` |
+| **`FINDING-W5-2`** | **HIGH** | `SEC-APP-04` | `crates/rnet-stack/src/proxy_http.rs` (`forward_loopback_http`, `ProxyResponse`) | Direct programmatic callers of `forward_loopback_http` bypassed `parse_host_header` / `normalize_proxy_target` (CRLF request-splitting gap); `HEAD` responses discarded upstream `Content-Length` and emitted `Content-Length: 0` (RFC 9110 §9.3.2 violation). | Re-validated `method`, `host`, `path`/`query`, and `body.len()` at the top of `forward_loopback_http`; added `ProxyResponse::head_content_length: Option<u64>` serialized across `RPRS` and emitted on `HEAD`. | `proxy_http::tests::*` (CRLF host/path rejection + mock `HEAD` `Content-Length` test) |
+| **`FINDING-W5-3`** | **MED** | `SEC-CORE-06` | `crates/rnet-stack/src/proxy_http.rs` (`read_chunked_body_bounded`, `forward_loopback_http`) | Early `?` error returns in bounded body readers dropped accumulated request/response body buffers without `rnet_asm::secure_zero`; `raw_resp_head` was not scrubbed after header parsing. | Wrapped body accumulators in RAII `Drop`-zeroizing `ZeroizingBuf` (`read_chunked_body_bounded`, `read_exact_bounded`, `read_until_eof_bounded`) and immediately scrubbed `raw_resp_head` after parsing. | `proxy_http::tests::*` + line-by-line audit |
+| **`FINDING-W5-4`** | **MED** | `SEC-CORE-04`, `SEC-APP-04` | `crates/rnet-stack/src/stream_fs.rs` (`StreamFileCatalog`, `StreamMerkleManifest`) | `HARD_MAX_STREAM_CHUNKS` (262,144/file) across 256 files allowed up to 4 GiB aggregate Merkle index RAM; `StreamMerkleManifest::verify` did not enforce `chunk_count <= HARD_MAX_STREAM_CHUNKS`. | Added aggregate `HARD_MAX_TOTAL_STREAM_CHUNKS = 524_288` (~32 MiB max aggregate index RAM covering up to 128 GiB at 256 KiB chunks) enforced across `StreamFileCatalog::load_with_config`, and bounded `chunk_count` inside `StreamMerkleManifest::verify`. | `stream_fs::tests::enforces_aggregate_chunk_cap_and_manifest_chunk_ceiling` |
+
+### 6.2 Pass 5B — `rnet-stream` & `newnet_adapter.rs` (4 Findings)
+
+| ID | Sev | Gate(s) | File / Surface | Root Cause & Exploit Scenario | Remediation Implemented | Proof Test |
+| :--- | :---: | :---: | :--- | :--- | :--- | :--- |
+| **`FINDING-W5S-1`** | **CRIT** | `SEC-APP-04`, `SEC-STACK-02` | `crates/rnet-stack/src/newnet_adapter.rs` (`drain_incoming_streams`) | **All-client streaming DoS under >= 17 concurrent downloads:** Checking `acc.len() + chunk.len() > max_accum` (`524,369B`) BEFORE deframing complete frames caused 2 coalesced 256 KiB chunk replies (`525,210B`) on any shared `NUM_DATA_STREAMS = 16` lane to close the entire `newnet` session (`503` reconnect storm). | Rewrote `drain_incoming_streams` to respect `rx_ready` backpressure before `take_stream_bytes`, feed `chunk` incrementally (`<= max_accum - acc.len()`) draining complete frames after each slice (closing `conn` ONLY on genuinely oversized/malformed frames), and scrub `chunk` via `secure_zero`. | `tests/proxy_and_stream_gates.rs` (20-concurrent 1.5 MiB / 30 MiB streaming stress test: `sessions_established == 1`, `merkle_failures == 0`) |
+| **`FINDING-W5S-2`** | **HIGH** | `SEC-CORE-06` | `crates/rnet-stack/src/stream_runtime.rs` | Received `SessionDatagram.payload` buffers holding raw bearer `CapabilityToken`s on Origin (including early `continue` paths) and Gateway `STREAM_CAP_CTRL` were dropped without `secure_zero`. | Called `rnet_asm::secure_zero(&mut dg.payload)` across all Origin datagram paths and Gateway `STREAM_CAP_CTRL` / non-peer drops. | `tests/proxy_and_stream_gates.rs` + line-by-line audit |
+| **`FINDING-W5S-3`** | **MED** | `SEC-ALL-03`, `SEC-APP-04` | `crates/rnet-stack/src/stream_runtime.rs` (`StreamOriginConfig::validate`, `StreamGatewayConfig::validate`) | `StreamOriginConfig::validate()` allowed `chunk_size` up to 1 MiB (exceeding `STREAM_NEWNET_MAX_FRAME_LEN = 512 KiB`, silently failing runtime encodes); `StreamGatewayConfig::validate()` allowed `0s` timeouts (causing silent `InvalidInput` -> infinite write timeout). | Capped `catalog_config.chunk_size <= 256 KiB` (`MAX_TRANSPORT_STREAM_CHUNK_SIZE`) in Origin `validate()` and enforced `100ms..=120s` bounds on `http_io_timeout`, `chunk_timeout`, and `write_timeout` in Gateway `validate()`. | `tests/proxy_and_stream_gates.rs` (config validation unit proofs) |
+| **`FINDING-W5S-4`** | **MED** | `SEC-APP-03`, `SEC-APP-04` | `crates/rnet-stack/src/stream_runtime.rs` (`handle_stream_origin_datagram`) | Duplicate `x-rnet-stream-op` / `x-rnet-chunk`, `x-rnet-chunk` on `head`, and non-canonical chunk indices (leading zeros / `+`) were not rejected; lacked deterministic mid-stream chunk-tamper proof. | Rejected duplicate stream control headers, `x-rnet-chunk` on `head`, and non-canonical decimal chunk indices (`400`). | `tests/proxy_and_stream_gates.rs` (mid-stream chunk 3 of 6 mtime-preserving 1-bit tamper -> immediate TCP cutoff at exact byte `786,432`, 0 tampered bytes, `merkle_failures` incremented) |
+
+### 6.3 Pass 5B — `rnet-proxy` & `rnet-app/src/merkle.rs` (4 Findings)
+
+| ID | Sev | Gate(s) | File / Surface | Root Cause & Exploit Scenario | Remediation Implemented | Proof Test |
+| :--- | :---: | :---: | :--- | :--- | :--- | :--- |
+| **`FINDING-W5P-1`** | **HIGH** | `SEC-APP-04` | `crates/rnet-stack/src/{proxy_runtime,proxy_http}.rs` | **Slow-read / 1-byte TCP window slot-pinning & 256 MiB RAM DoS:** `SO_SNDTIMEO` reset on every written byte, letting 64 slow-reading sockets pin all `MAX_GATEWAY_CONNS = 64` worker slots and 256 MiB of response buffers indefinitely. | Added `TcpDeadlineWriter<'a>` tightening `SO_SNDTIMEO` against wall-clock `deadline` on every `write`/`flush`, wired into both `forward_loopback_http` and `finish_proxy_http_write`. | `proxy_http::tests::tcp_deadline_writer_enforces_wall_clock_and_proxy_error_403` + live 2 MiB slow-reader test (`active_conns == 0` within `io_timeout`) |
+| **`FINDING-W5P-2`** | **HIGH** | `SEC-CORE-06` | `crates/rnet-app/src/merkle.rs`, `crates/rnet-stack/src/proxy_runtime.rs` | `MerkleObject::data` and `MerkleChunkProof::chunk_data` (carrying bearer auth headers, HMAC webhook signatures, and dynamic API bodies) plus received `SessionDatagram.payload` and `req_frame.body` buffers lacked `Drop` / exit-path zeroization. | Implemented `Drop` calling `rnet_asm::secure_zero` on `MerkleObject::data` & `MerkleChunkProof::chunk_data` (plus early error-path scrubbing) and scrubbed every Origin/Gateway `dg.payload` & `req_frame.body`. | `rnet-app` 9/9 + `tests/proxy_and_stream_gates.rs` + line-by-line audit |
+| **`FINDING-W5P-3`** | **HIGH** | `SEC-APP-04` | `crates/rnet-stack/src/proxy_runtime.rs` | **Zombie non-idempotent POST execution & 256 MiB outbound queue blowup:** Gateway timeout reap (`504`) left dead `RPRQ` chunks in `outbound_req_frames` to execute later under backpressure; 4,096 x 64 KiB chunks allowed 256 MiB queued per direction. | Timeout reap now purges unsent frames (`outbound_req_frames.retain`) reclaiming bytes; enforced explicit `MAX_PROXY_OUTBOUND_BYTES = 16 MiB` atomic byte + frame ceiling on both Gateway and Origin (`503` on overflow). | `tests/proxy_and_stream_gates.rs` |
+| **`FINDING-W5P-4`** | **MED** | `SEC-ALL-03`, `SEC-APP-04` | `crates/rnet-stack/src/{proxy_runtime,proxy_http}.rs` | Origin did not reject `(flags & FLAG_END_STREAM) != 0 || !req_frame.body.is_empty()` (`400`); `proxy_error_response` mapped `403` to `500`; Gateway omitted `Allow` on `405` and dropped `421`; `validate()` lacked `100ms..=120s` timeout bounds. | Enforced Origin frame check (`400`), added `403 Forbidden`, preserved `Allow` on `405` + `421` passthrough, enforced `100ms..=120s` timeout bounds in `validate()`, and added 20-concurrent 200 KiB POST stress test. | `tests/proxy_and_stream_gates.rs` (20-concurrent 200 KiB webhook POST stress test: `sessions_established == 1`, `merkle_failures == 0`) |

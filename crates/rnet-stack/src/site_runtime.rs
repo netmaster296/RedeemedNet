@@ -84,37 +84,38 @@ const CTRL_KIND_ANNOUNCE: u8 = 1;
 const CTRL_KIND_CHALLENGE: u8 = 2;
 const DOMAIN_SITE_CTRL: &[u8] = b"rnet-v1:site-ctrl-v1";
 const DOMAIN_SITE_SALT: &[u8] = b"rnet-v1:site-session-salt";
-const MAGIC_CAP_PUSH: [u8; 4] = *b"CAP1";
-const MAGIC_L3_PING: &[u8; 12] = b"RNET-L3-PING";
-const MAGIC_L3_PONG: &[u8; 12] = b"RNET-L3-PONG";
+pub(crate) const MAGIC_CAP_PUSH: [u8; 4] = *b"CAP1";
+pub(crate) const MAGIC_L3_PING: &[u8; 12] = b"RNET-L3-PING";
+pub(crate) const MAGIC_L3_PONG: &[u8; 12] = b"RNET-L3-PONG";
 
-const STREAM_CAP_CTRL: u64 = 0;
+pub(crate) const STREAM_CAP_CTRL: u64 = 0;
+pub(crate) const MAX_SITE_DOMAINS: usize = 16;
+pub(crate) const MAX_ORIGIN_OUTBOUND_FRAMES: usize = 4096;
+pub(crate) const ORIGIN_OUTBOUND_ERR_HEADROOM: usize = 64;
+
+pub(crate) const CERT_TTL_SECS: u64 = 24 * 3600;
+pub(crate) const CERT_ROTATE_INTERVAL_SECS: u64 = 12 * 3600;
+pub(crate) const BEACON_TTL_SECS: u64 = 3600;
+pub(crate) const BEACON_REFRESH_INTERVAL: Duration = Duration::from_secs(600);
+pub(crate) const CAP_TTL_SECS: u64 = 3600;
+pub(crate) const CAP_REFRESH_INTERVAL: Duration = Duration::from_secs(1800);
+pub(crate) const NAME_TTL_SECS: u64 = 3600;
+pub(crate) const NAME_REFRESH_INTERVAL: Duration = Duration::from_secs(1800);
+pub(crate) const L3_PROBE_INTERVAL: Duration = Duration::from_secs(5);
+pub(crate) const L3_HEALTH_TIMEOUT: Duration = Duration::from_secs(20);
+pub(crate) const HANDSHAKE_ANNOUNCE_INTERVAL: Duration = Duration::from_millis(120);
+pub(crate) const CHALLENGE_COOLDOWN: Duration = Duration::from_millis(250);
+pub(crate) const CHALLENGE_TTL: Duration = Duration::from_secs(10);
+pub(crate) const SESSION_ESTABLISH_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const MAX_SAME_EPOCH_CTRL_REPLIES: u8 = 12;
+
+const ANNOUNCE_FRESH_PAST_SECS: u64 = 300;
+const ANNOUNCE_FRESH_FUTURE_SECS: u64 = 30;
 const MAX_CTRL_PACKET_LEN: usize = 1024;
 const MAX_CTRL_INBOX: usize = 16;
 const MAX_RETIRED_EPOCHS: usize = 64;
 const MAX_SITE_PEER_PIN_BYTES: usize = 4096;
 const MAX_SITE_PEER_PIN_LINES: usize = 16;
-const MAX_SITE_DOMAINS: usize = 16;
-const MAX_ORIGIN_OUTBOUND_FRAMES: usize = 4096;
-const ORIGIN_OUTBOUND_ERR_HEADROOM: usize = 64;
-
-const CERT_TTL_SECS: u64 = 24 * 3600;
-const CERT_ROTATE_INTERVAL_SECS: u64 = 12 * 3600;
-const BEACON_TTL_SECS: u64 = 3600;
-const BEACON_REFRESH_INTERVAL: Duration = Duration::from_secs(600);
-const CAP_TTL_SECS: u64 = 3600;
-const CAP_REFRESH_INTERVAL: Duration = Duration::from_secs(1800);
-const NAME_TTL_SECS: u64 = 3600;
-const NAME_REFRESH_INTERVAL: Duration = Duration::from_secs(1800);
-const L3_PROBE_INTERVAL: Duration = Duration::from_secs(5);
-const L3_HEALTH_TIMEOUT: Duration = Duration::from_secs(20);
-const HANDSHAKE_ANNOUNCE_INTERVAL: Duration = Duration::from_millis(120);
-const CHALLENGE_COOLDOWN: Duration = Duration::from_millis(250);
-const CHALLENGE_TTL: Duration = Duration::from_secs(10);
-const SESSION_ESTABLISH_TIMEOUT: Duration = Duration::from_secs(15);
-const ANNOUNCE_FRESH_PAST_SECS: u64 = 300;
-const ANNOUNCE_FRESH_FUTURE_SECS: u64 = 30;
-const MAX_SAME_EPOCH_CTRL_REPLIES: u8 = 12;
 
 /// Parse a jurisdiction name or numeric ISO-3166 code (e.g. `"US"`, `"CH"`, `"840"`).
 pub fn parse_jurisdiction(s: &str) -> Result<JurisdictionTag, StackError> {
@@ -599,34 +600,34 @@ fn build_single_domain_zone(
 // =========================================================================
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct SiteAnnounce {
-    boot_epoch: u64,
-    ack_peer_epoch: u64,
-    confirm_challenge: [u8; 16],
-    as_id: AsId,
-    jurisdiction: JurisdictionTag,
-    as_ed25519_pub: [u8; 32],
-    issued_unix: u64,
-    expires_unix: u64,
-    newnet_cert: Vec<u8>,
-    salt_share: [u8; 32],
+pub(crate) struct SiteAnnounce {
+    pub(crate) boot_epoch: u64,
+    pub(crate) ack_peer_epoch: u64,
+    pub(crate) confirm_challenge: [u8; 16],
+    pub(crate) as_id: AsId,
+    pub(crate) jurisdiction: JurisdictionTag,
+    pub(crate) as_ed25519_pub: [u8; 32],
+    pub(crate) issued_unix: u64,
+    pub(crate) expires_unix: u64,
+    pub(crate) newnet_cert: Vec<u8>,
+    pub(crate) salt_share: [u8; 32],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct SiteChallenge {
-    challenger_epoch: u64,
-    target_peer_epoch: u64,
-    challenge: [u8; 16],
-    issued_unix: u64,
+pub(crate) struct SiteChallenge {
+    pub(crate) challenger_epoch: u64,
+    pub(crate) target_peer_epoch: u64,
+    pub(crate) challenge: [u8; 16],
+    pub(crate) issued_unix: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum SiteCtrlMsg {
+pub(crate) enum SiteCtrlMsg {
     Announce(SiteAnnounce),
     Challenge(SiteChallenge),
 }
 
-fn encode_signed_announce(
+pub(crate) fn encode_signed_announce(
     local_id: &RnetIdentity,
     peer_node: NodeId,
     ann: &SiteAnnounce,
@@ -670,7 +671,7 @@ fn encode_signed_announce(
     Ok(w.into_vec())
 }
 
-fn encode_signed_challenge(
+pub(crate) fn encode_signed_challenge(
     local_id: &RnetIdentity,
     peer_node: NodeId,
     ch: &SiteChallenge,
@@ -817,12 +818,12 @@ struct SiteUnderlayCore {
 /// Ed25519-authenticated `RNS1` control packets from `rnet-l2` frames cleanly
 /// without ever rebinding the L2 UDP socket across session rotations/restarts.
 #[derive(Clone)]
-struct SiteUnderlayHandle {
+pub(crate) struct SiteUnderlayHandle {
     core: Arc<SiteUnderlayCore>,
 }
 
 impl SiteUnderlayHandle {
-    fn bind(
+    pub(crate) fn bind(
         local_addr: SocketAddr,
         peer_addr: SocketAddr,
         punch_secret: Option<SecretBytes<32>>,
@@ -849,7 +850,7 @@ impl SiteUnderlayHandle {
         })
     }
 
-    fn hole_punch(&self, timeout: Duration) -> Result<(), StackError> {
+    pub(crate) fn hole_punch(&self, timeout: Duration) -> Result<(), StackError> {
         self.core
             .carrier
             .hole_punch_rendezvous(self.core.peer_addr, timeout, Duration::from_millis(20))
@@ -857,7 +858,7 @@ impl SiteUnderlayHandle {
             .map_err(|e| StackError::Link(e.to_string()))
     }
 
-    fn send_ctrl(&self, bytes: &[u8]) -> Result<(), StackError> {
+    pub(crate) fn send_ctrl(&self, bytes: &[u8]) -> Result<(), StackError> {
         self.core
             .carrier
             .send_to_addr(self.core.peer_addr, bytes)
@@ -866,7 +867,7 @@ impl SiteUnderlayHandle {
 
     /// Pump UDP socket while no `CrossHostAsNode` is mounted, queuing verified
     /// `RNS1` control messages and dropping any non-ctrl noise silently.
-    fn pump_ctrl_only(&self) {
+    pub(crate) fn pump_ctrl_only(&self) {
         for _ in 0..32 {
             match self.try_recv_raw() {
                 Ok(Some(_)) => {}
@@ -875,7 +876,7 @@ impl SiteUnderlayHandle {
         }
     }
 
-    fn pop_ctrl(&self) -> Option<SiteCtrlMsg> {
+    pub(crate) fn pop_ctrl(&self) -> Option<SiteCtrlMsg> {
         self.core
             .ctrl_inbox
             .lock()
@@ -929,7 +930,7 @@ impl UnderlayCarrier for SiteUnderlayHandle {
     }
 }
 
-fn random_nonzero_u64() -> u64 {
+pub(crate) fn random_nonzero_u64() -> u64 {
     loop {
         let mut b = [0u8; 8];
         rand::rngs::OsRng.fill_bytes(&mut b);
@@ -940,13 +941,13 @@ fn random_nonzero_u64() -> u64 {
     }
 }
 
-fn random_bytes_16() -> [u8; 16] {
+pub(crate) fn random_bytes_16() -> [u8; 16] {
     let mut b = [0u8; 16];
     rand::rngs::OsRng.fill_bytes(&mut b);
     b
 }
 
-fn combine_session_salts(
+pub(crate) fn combine_session_salts(
     origin_salt: &[u8; 32],
     gateway_salt: &[u8; 32],
 ) -> SecretBytes<32> {
@@ -958,7 +959,7 @@ fn combine_session_salts(
     SecretBytes::take(&mut out)
 }
 
-fn send_beacon_with_skew_margin<L: LinkLayer>(
+pub(crate) fn send_beacon_with_skew_margin<L: LinkLayer>(
     node: &mut CrossHostAsNode<L>,
     iface: InterfaceId,
     lifetime_secs: u64,
@@ -973,7 +974,7 @@ fn send_beacon_with_skew_margin<L: LinkLayer>(
     res
 }
 
-fn punch_newnet_pinhole(
+pub(crate) fn punch_newnet_pinhole(
     local_addr: SocketAddr,
     peer_addr: SocketAddr,
     punch_secret: SecretBytes<32>,
@@ -990,7 +991,7 @@ fn punch_newnet_pinhole(
     Ok(())
 }
 
-fn bind_newnet_with_retry(
+pub(crate) fn bind_newnet_with_retry(
     identity: RnetIdentity,
     bind_addr: SocketAddr,
 ) -> Result<NewnetSessionAdapter, StackError> {
@@ -1013,7 +1014,8 @@ fn bind_newnet_with_retry(
     ))
 }
 
-fn build_site_l3_node(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_site_l3_node(
     underlay: SiteUnderlayHandle,
     peer_l2_addr: SocketAddr,
     host_identity: RnetIdentity,
@@ -1057,7 +1059,7 @@ fn build_site_l3_node(
     Ok(l3)
 }
 
-fn encode_cap_push_payload(
+pub(crate) fn encode_cap_push_payload(
     expires_unix: u64,
     cap_bytes: &[u8],
 ) -> Result<ZeroizingBytes, StackError> {
@@ -1071,7 +1073,7 @@ fn encode_cap_push_payload(
     Ok(ZeroizingBytes::new(w.into_vec()))
 }
 
-fn decode_cap_push_payload(bytes: &[u8]) -> Option<(u64, ZeroizingBytes)> {
+pub(crate) fn decode_cap_push_payload(bytes: &[u8]) -> Option<(u64, ZeroizingBytes)> {
     let mut r = WireReader::new(bytes);
     r.expect_magic(MAGIC_CAP_PUSH).ok()?;
     let exp = r.read_u64().ok()?;
@@ -1083,11 +1085,13 @@ fn decode_cap_push_payload(bytes: &[u8]) -> Option<(u64, ZeroizingBytes)> {
     Some((exp, ZeroizingBytes::new(cap)))
 }
 
-fn mint_read_only_site_capability(
+pub(crate) fn mint_scoped_site_capability(
     authority: &CapabilityAuthority,
     origin_node: NodeId,
     gateway_node: NodeId,
     session_binding_hash: [u8; 32],
+    allowed_methods: MethodMask,
+    path_prefix: &str,
     now_unix: u64,
     ttl_secs: u64,
 ) -> Result<(u64, ZeroizingBytes), StackError> {
@@ -1096,16 +1100,16 @@ fn mint_read_only_site_capability(
         .mint(RootGrantSpec {
             audience: origin_node,
             holder: gateway_node,
-            allowed_methods: MethodMask::READ_ONLY,
-            path_prefix: "/site".to_string(),
+            allowed_methods,
+            path_prefix: path_prefix.to_string(),
             not_before: now_unix.saturating_sub(30),
             expires_at,
             session_binding_hash,
         })
         .map_err(|e| StackError::App(e.to_string()))?;
     let attenuated = root
-        .attenuate(Caveat::ActionSubset(MethodMask::READ_ONLY))
-        .and_then(|t| t.attenuate(Caveat::PathPrefix("/site".to_string())))
+        .attenuate(Caveat::ActionSubset(allowed_methods))
+        .and_then(|t| t.attenuate(Caveat::PathPrefix(path_prefix.to_string())))
         .and_then(|t| t.attenuate(Caveat::MaxExpiry(expires_at)))
         .and_then(|t| t.attenuate(Caveat::HolderBinding(gateway_node)))
         .and_then(|t| t.attenuate(Caveat::AudienceBinding(origin_node)))
@@ -1116,22 +1120,42 @@ fn mint_read_only_site_capability(
     Ok((expires_at, ZeroizingBytes::new(raw)))
 }
 
-struct RetiredEpochRing {
+fn mint_read_only_site_capability(
+    authority: &CapabilityAuthority,
+    origin_node: NodeId,
+    gateway_node: NodeId,
+    session_binding_hash: [u8; 32],
+    now_unix: u64,
+    ttl_secs: u64,
+) -> Result<(u64, ZeroizingBytes), StackError> {
+    mint_scoped_site_capability(
+        authority,
+        origin_node,
+        gateway_node,
+        session_binding_hash,
+        MethodMask::READ_ONLY,
+        "/site",
+        now_unix,
+        ttl_secs,
+    )
+}
+
+pub(crate) struct RetiredEpochRing {
     ring: VecDeque<u64>,
 }
 
 impl RetiredEpochRing {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             ring: VecDeque::with_capacity(MAX_RETIRED_EPOCHS),
         }
     }
 
-    fn contains(&self, epoch: u64) -> bool {
+    pub(crate) fn contains(&self, epoch: u64) -> bool {
         self.ring.iter().any(|&e| e == epoch)
     }
 
-    fn insert(&mut self, epoch: u64) {
+    pub(crate) fn insert(&mut self, epoch: u64) {
         if epoch == 0 || self.contains(epoch) {
             return;
         }
@@ -1142,21 +1166,21 @@ impl RetiredEpochRing {
     }
 }
 
-struct LocalEpochState {
-    epoch: u64,
-    as_id: AsId,
-    jurisdiction: JurisdictionTag,
-    as_ed25519_pub: [u8; 32],
-    as_authority: AsAuthority,
-    newnet_cert: Vec<u8>,
-    issued_unix: u64,
-    expires_unix: u64,
-    salt_share: SecretBytes<32>,
-    confirm_challenge: [u8; 16],
+pub(crate) struct LocalEpochState {
+    pub(crate) epoch: u64,
+    pub(crate) as_id: AsId,
+    pub(crate) jurisdiction: JurisdictionTag,
+    pub(crate) as_ed25519_pub: [u8; 32],
+    pub(crate) as_authority: AsAuthority,
+    pub(crate) newnet_cert: Vec<u8>,
+    pub(crate) issued_unix: u64,
+    pub(crate) expires_unix: u64,
+    pub(crate) salt_share: SecretBytes<32>,
+    pub(crate) confirm_challenge: [u8; 16],
 }
 
 impl LocalEpochState {
-    fn generate(
+    pub(crate) fn generate(
         identity: &RnetIdentity,
         as_id: AsId,
         jurisdiction: JurisdictionTag,
@@ -1181,7 +1205,7 @@ impl LocalEpochState {
         })
     }
 
-    fn to_announce(&self, ack_peer_epoch: u64) -> SiteAnnounce {
+    pub(crate) fn to_announce(&self, ack_peer_epoch: u64) -> SiteAnnounce {
         let now = current_unix_secs();
         SiteAnnounce {
             boot_epoch: self.epoch,
@@ -2569,8 +2593,8 @@ impl GatewayHeaderPolicy {
     }
 }
 
-struct ConnSlotGuard {
-    counter: Arc<AtomicUsize>,
+pub(crate) struct ConnSlotGuard {
+    pub(crate) counter: Arc<AtomicUsize>,
 }
 
 impl Drop for ConnSlotGuard {
@@ -2719,13 +2743,13 @@ pub fn run_site_gateway_blocking(
 /// Wall-clock deadline reader defeating 1-byte-per-interval dribble-Slowloris attacks
 /// (`FINDING-W4-6`): tightens `SO_RCVTIMEO` to remaining wall-clock budget on every read
 /// and fails closed with `TimedOut` the moment `deadline` expires.
-struct DeadlineReader<'a> {
+pub(crate) struct DeadlineReader<'a> {
     stream: &'a TcpStream,
     deadline: Instant,
 }
 
 impl<'a> DeadlineReader<'a> {
-    fn new(stream: &'a TcpStream, deadline: Instant) -> Self {
+    pub(crate) fn new(stream: &'a TcpStream, deadline: Instant) -> Self {
         Self { stream, deadline }
     }
 }
@@ -2746,7 +2770,7 @@ impl Read for DeadlineReader<'_> {
     }
 }
 
-fn finish_http_write(stream: &mut TcpStream, resp: &HttpResponse) {
+pub(crate) fn finish_http_write(stream: &mut TcpStream, resp: &HttpResponse) {
     let _ = write_http_response(stream, resp);
     let _ = stream.shutdown(std::net::Shutdown::Write);
     // Brief non-blocking drain avoids TCP RST wiping out 400/413/405/421 responses

@@ -1,0 +1,53 @@
+[Unit]
+Description=RedeemedNet Hardened Dynamic HTTP/1.1 to 7-Layer Reverse-Proxy Gateway Daemon
+After=network-online.target rnet-proxy-origin.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rnet
+Group=rnet
+ExecStart=/usr/local/bin/rnet-proxy-gateway \
+  --http-bind 127.0.0.1:19082 \
+  --bind-ip 127.0.0.1 \
+  --peer-ip 127.0.0.1 \
+  --l2-port 19049 \
+  --peer-l2-port 19048 \
+  --newnet-port 19051 \
+  --peer-newnet-port 19050 \
+  --as-id 64516 \
+  --jurisdiction US \
+  --allowed-jurisdictions US \
+  --site-domains api.example.com,api.example.rnet \
+  --allowed-hosts api.example.com,api.example.rnet,127.0.0.1 \
+  --identity-key /etc/redeemednet/proxy-gateway.key \
+  --peer-pub /etc/redeemednet/proxy-origin.pub \
+  --max-conns 64 \
+  --max-req-body-bytes 1048576 \
+  --io-timeout-secs 10 \
+  --fetch-timeout-secs 20
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/etc/redeemednet
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+UMask=0077
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryDenyWriteExecute=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

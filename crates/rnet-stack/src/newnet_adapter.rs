@@ -557,44 +557,58 @@ impl NewnetSessionAdapter {
             self.conns_by_node.entry(peer_node).or_insert(conn);
 
             for nn_stream in 1..=NUM_DATA_STREAMS {
-                let chunk = self.endpoint.node.take_stream_bytes(conn, nn_stream);
+                if self.rx_ready.len() >= MAX_RX_QUEUE_LEN {
+                    break;
+                }
+                let mut chunk = self.endpoint.node.take_stream_bytes(conn, nn_stream);
                 if chunk.is_empty() {
                     continue;
                 }
                 let max_accum = self.max_frame_len.saturating_add(SESSION_FRAME_HDR_LEN + 64);
                 let acc = self.rx_accum.entry((conn, nn_stream)).or_default();
-                if acc.len().saturating_add(chunk.len()) > max_accum {
-                    self.malformed_frames_dropped += 1;
-                    bad_conns.push(conn);
-                    break;
-                }
-                acc.extend_from_slice(&chunk);
-
+                let mut offset = 0usize;
                 let mut protocol_error = false;
-                while acc.len() >= SESSION_FRAME_HDR_LEN {
-                    match parse_frame_header(acc, self.max_frame_len) {
-                        Ok((stream_id, payload_len)) => {
-                            let total = SESSION_FRAME_HDR_LEN + payload_len;
-                            if acc.len() < total {
+
+                while offset < chunk.len() {
+                    let space = max_accum.saturating_sub(acc.len());
+                    if space == 0 {
+                        self.malformed_frames_dropped += 1;
+                        protocol_error = true;
+                        break;
+                    }
+                    let take = (chunk.len() - offset).min(space);
+                    acc.extend_from_slice(&chunk[offset..offset + take]);
+                    offset += take;
+
+                    while acc.len() >= SESSION_FRAME_HDR_LEN {
+                        match parse_frame_header(acc, self.max_frame_len) {
+                            Ok((stream_id, payload_len)) => {
+                                let total = SESSION_FRAME_HDR_LEN + payload_len;
+                                if acc.len() < total {
+                                    break;
+                                }
+                                let payload = acc[SESSION_FRAME_HDR_LEN..total].to_vec();
+                                acc.drain(..total);
+                                if self.rx_ready.len() < MAX_RX_QUEUE_LEN {
+                                    self.rx_ready.push_back(SessionDatagram {
+                                        peer_node,
+                                        stream_id,
+                                        payload,
+                                    });
+                                }
+                            }
+                            Err(_) => {
+                                self.malformed_frames_dropped += 1;
+                                protocol_error = true;
                                 break;
                             }
-                            let payload = acc[SESSION_FRAME_HDR_LEN..total].to_vec();
-                            acc.drain(..total);
-                            if self.rx_ready.len() < MAX_RX_QUEUE_LEN {
-                                self.rx_ready.push_back(SessionDatagram {
-                                    peer_node,
-                                    stream_id,
-                                    payload,
-                                });
-                            }
-                        }
-                        Err(_) => {
-                            self.malformed_frames_dropped += 1;
-                            protocol_error = true;
-                            break;
                         }
                     }
+                    if protocol_error {
+                        break;
+                    }
                 }
+                rnet_asm::secure_zero(&mut chunk);
                 if protocol_error {
                     bad_conns.push(conn);
                     break;

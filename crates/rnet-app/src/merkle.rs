@@ -165,11 +165,21 @@ impl MerkleManifest {
 }
 
 /// A single chunk paired with its Merkle sibling inclusion path.
+///
+/// Scrubs `chunk_data` via `rnet_asm::secure_zero` on `Drop` so sensitive
+/// proxied payloads or tokens chunked into Merkle proofs never linger in RAM
+/// (`SEC-CORE-06`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MerkleChunkProof {
     pub chunk_index: u64,
     pub chunk_data: Vec<u8>,
     pub siblings: Vec<[u8; 32]>,
+}
+
+impl Drop for MerkleChunkProof {
+    fn drop(&mut self) {
+        rnet_asm::secure_zero(&mut self.chunk_data);
+    }
 }
 
 impl MerkleChunkProof {
@@ -238,6 +248,8 @@ impl MerkleChunkProof {
 
 /// Content-addressed object split into fixed chunks with a precomputed
 /// domain-separated BLAKE3 Merkle tree.
+///
+/// Scrubs `data` via `rnet_asm::secure_zero` on `Drop` (`SEC-CORE-06`).
 #[derive(Clone, Debug)]
 pub struct MerkleObject {
     data: Vec<u8>,
@@ -246,15 +258,23 @@ pub struct MerkleObject {
     levels: Vec<Vec<[u8; 32]>>,
 }
 
+impl Drop for MerkleObject {
+    fn drop(&mut self) {
+        rnet_asm::secure_zero(&mut self.data);
+    }
+}
+
 impl MerkleObject {
     /// Build a `MerkleObject` from raw bytes and bounded `chunk_size`.
-    pub fn from_bytes(data: Vec<u8>, chunk_size: u32) -> Result<Self, AppError> {
+    pub fn from_bytes(mut data: Vec<u8>, chunk_size: u32) -> Result<Self, AppError> {
         if !(MIN_CHUNK_SIZE..=MAX_CHUNK_SIZE).contains(&chunk_size) {
+            rnet_asm::secure_zero(&mut data);
             return Err(AppError::InvalidParameter(
                 "chunk_size must be in MIN_CHUNK_SIZE..=MAX_CHUNK_SIZE",
             ));
         }
         if data.len() > MAX_OBJECT_LEN {
+            rnet_asm::secure_zero(&mut data);
             return Err(AppError::LimitExceeded);
         }
         let total_len = data.len() as u64;

@@ -2,7 +2,7 @@
 
 **RedeemedNet** is a clean-room Rust + x86_64 inline-assembly networking suite that replaces every remaining legacy Internet layer—**L2 (Ethernet/ARP/STP)**, **L3 (IP/BGP/NAT)**, **L5.5 (DNS/WebPKI)**, and **L7 (HTTP/Cookies)**—and links end-to-end with **`netmaster296/newnet`** (L4/L5) and **`RedeemedAegis`** (L7 Edge Cloud), verified live across Windows (`x86_64-pc-windows-msvc`) and Linux (`x86_64-unknown-linux-gnu`).
 
-> **License:** `GPL-3.0-only` | **Memory Safety:** `#![forbid(unsafe_code)]` across 6 of 7 crates and across **all 7 crates** under `--no-default-features` | **Security Audit:** **43/43 Gates PASS, 33/33 Findings Remediated (0 Open)** | **Tests:** **76/76 PASS** (Win64 MSVC + Linux x86_64 GNU, 0 warnings).
+> **License:** `GPL-3.0-only` | **Memory Safety:** `#![forbid(unsafe_code)]` across 6 of 7 crates and across **all 7 crates** under `--no-default-features` | **Security Audit:** **43/43 Gates PASS, 45/45 Findings Remediated (0 Open)** | **Tests:** **86/86 PASS** (Win64 MSVC + Linux x86_64 GNU, 0 warnings).
 
 ---
 
@@ -46,11 +46,11 @@ flowchart TD
 | **`rnet-l3`** | IPv4/IPv6 / BGP-4 / NAT | `RNL3` | `#![forbid(unsafe_code)]` | Chained Ed25519 Path Construction Beacons (PCBs), per-AS `wc_mac_m127` Hop Fields, stateless line-rate `BorderRouter`, mandatory `AsHostCert` source auth, `JurisdictionTag` geofencing, `LegacyBorderTranslator` (AVX2 LPM) |
 | **`rnet-name`** | DNS / DNSSEC / WebPKI CAs | `RNNM` | `#![forbid(unsafe_code)]` | Self-certifying zones, blinded BLAKE3 + ChaCha20-Poly1305 DHT storage, signed S/Kademlia RPC challenges + AS-diverse k-buckets, 256-bit SMT + witness-quorum STHs + RFC 6962 consistency/tip proofs, opt-in hardened `:53`/DoH bridge |
 | **`rnet-app`** | HTTP/1.1 / Cookies / Bearer | `RNAP` | `#![forbid(unsafe_code)]` | Ed25519 + Macaroon strictly monotonic attenuable capabilities bound to `(holder, audience, session)`, incremental per-chunk BLAKE3 Merkle streaming, bounded `AppStreamMux`, hardened `AegisBridgeAdapter` |
-| **`rnet-stack`** | OS socket glue | `RNST` | `#![forbid(unsafe_code)]` | Unified 7-layer composition, `NewnetSessionAdapter` (Wire v2 BBRv1), `AegisAppBridge`/`AegisTunnelBridge` (`AGT2`), `HolepunchUdpCarrier`, `rnet-live` 2-machine runner, and standing `rnet-site-origin` + hardened HTTP/1.1 `rnet-site-gateway` daemons |
+| **`rnet-stack`** | OS socket glue | `RNST` | `#![forbid(unsafe_code)]` | Unified 7-layer composition, `NewnetSessionAdapter` (Wire v2 BBRv1), `AegisAppBridge`/`AegisTunnelBridge` (`AGT2`), `HolepunchUdpCarrier`, `rnet-live` 2-machine runner, plus standing 7-layer static-site (`rnet-site-*`), dynamic reverse-proxy (`rnet-proxy-*`), and zero-RAM multi-GB Range streaming (`rnet-stream-*`) daemons |
 
 ---
 
-## Dual-OS Verification & Test Matrix (`76/76 PASS`, `0` Warnings)
+## Dual-OS Verification & Test Matrix (`86/86 PASS`, `0` Warnings)
 
 Verified under `RUSTFLAGS="-D warnings"` across **default (`asm-accel`)**, **`--no-default-features` (`forbid(unsafe_code)`)**, and **`--release` (`-O3`, thin LTO)** on both **Windows 11 x64 MSVC** (`rustc 1.99.0`) and **Ubuntu 24.04 Linux x86_64 GNU** (`rustc 1.101.0`):
 
@@ -62,8 +62,8 @@ Verified under `RUSTFLAGS="-D warnings"` across **default (`asm-accel`)**, **`--
 | `rnet-l3` | 10 | 2 (`FINDING-L3-1..2`) | PASS | PASS |
 | `rnet-name` | 8 | 5 (`FINDING-NAME-1..4`, `2b`) | PASS | PASS |
 | `rnet-app` | 9 | 4 (`FINDING-APP-1..4`) | PASS | PASS |
-| `rnet-stack` | 27 | 15 (`FINDING-STACK-1..6`, `FINDING-W4-1..9`) | PASS | PASS |
-| **Total** | **76** | **33 / 33 Remediated (0 Open)** | **76/76 PASS** | **76/76 PASS** |
+| `rnet-stack` | 37 | 27 (`FINDING-STACK-1..6`, `W4-1..9`, `W5-1..4`, `W5S-1..4`, `W5P-1..4`) | PASS | PASS |
+| **Total** | **86** | **45 / 45 Remediated (0 Open)** | **86/86 PASS** | **86/86 PASS** |
 
 ---
 
@@ -149,9 +149,64 @@ cargo run --release -p rnet-stack --bin rnet-site-gateway -- \
 
 Hardened generic systemd unit templates are provided in [deploy/systemd/rnet-site-origin.service](deploy/systemd/rnet-site-origin.service) and [deploy/systemd/rnet-site-gateway.service](deploy/systemd/rnet-site-gateway.service) (using `User=rnet`, `/srv/example-site`, `ProtectSystem=strict`, `ProtectKernel*`, `RestrictNamespaces`, `MemoryDenyWriteExecute`, and `UMask=0077`).
 
+### Standing 7-Layer Dynamic HTTP/1.1 Reverse Proxy (`rnet-proxy-origin` + `rnet-proxy-gateway`)
+
+Proxy dynamic APIs and HMAC-signed webhooks across all 7 layers of RedeemedNet with SSRF-locked loopback upstreams (`127.0.0.1:<port>`), wall-clock `TcpDeadlineReader` + `TcpDeadlineWriter` Slowloris/slow-read immunity, exact raw body preservation, and incremental BLAKE3 Merkle response verification:
+
+```bash
+# 1. Generate persistent owner-only identities
+cargo run --release -p rnet-stack --bin rnet-proxy-origin -- \
+  --keygen --identity-key /etc/redeemednet/proxy-origin.key --pub-out /etc/redeemednet/proxy-origin.pub --as-id 64517 --jurisdiction US
+cargo run --release -p rnet-stack --bin rnet-proxy-gateway -- \
+  --keygen --identity-key /etc/redeemednet/proxy-gateway.key --pub-out /etc/redeemednet/proxy-gateway.pub --as-id 64516 --jurisdiction US
+
+# 2. Launch Origin forwarding to loopback backend (e.g. 127.0.0.1:8080)
+cargo run --release -p rnet-stack --bin rnet-proxy-origin -- \
+  --upstream-http 127.0.0.1:8080 --bind-ip 198.51.100.20 --peer-ip 192.0.2.10 \
+  --l2-port 19048 --peer-l2-port 19049 --newnet-port 19050 --peer-newnet-port 19051 \
+  --site-domains api.example.com,api.example.rnet --allowed-hosts api.example.com,api.example.rnet,127.0.0.1 \
+  --identity-key /etc/redeemednet/proxy-origin.key --peer-pub /etc/redeemednet/proxy-gateway.pub
+
+# 3. Launch hardened reverse-proxy Gateway (e.g. listening on 127.0.0.1:19082)
+cargo run --release -p rnet-stack --bin rnet-proxy-gateway -- \
+  --http-bind 127.0.0.1:19082 --bind-ip 192.0.2.10 --peer-ip 198.51.100.20 \
+  --l2-port 19049 --peer-l2-port 19048 --newnet-port 19051 --peer-newnet-port 19050 \
+  --site-domains api.example.com,api.example.rnet --allowed-hosts api.example.com,api.example.rnet,127.0.0.1 \
+  --identity-key /etc/redeemednet/proxy-gateway.key --peer-pub /etc/redeemednet/proxy-origin.pub
+```
+
+### Standing 7-Layer Zero-RAM Multi-GB Range Streaming (`rnet-stream-origin` + `rnet-stream-gateway`)
+
+Stream multi-gigabyte release artifacts with resumable RFC 9110 `Range`/`206`/`416`/`304`/`HEAD` support and constant ~256 KiB RAM per active stream—verifying every 256 KiB BLAKE3 Merkle chunk BEFORE writing a single byte to the client socket:
+
+```bash
+# 1. Generate persistent owner-only identities
+cargo run --release -p rnet-stack --bin rnet-stream-origin -- \
+  --keygen --identity-key /etc/redeemednet/stream-origin.key --pub-out /etc/redeemednet/stream-origin.pub --as-id 64519 --jurisdiction US
+cargo run --release -p rnet-stack --bin rnet-stream-gateway -- \
+  --keygen --identity-key /etc/redeemednet/stream-gateway.key --pub-out /etc/redeemednet/stream-gateway.pub --as-id 64518 --jurisdiction US
+
+# 2. Launch Origin indexing /srv/example-downloads with constant 256 KiB RAM
+cargo run --release -p rnet-stack --bin rnet-stream-origin -- \
+  --stream-dir /srv/example-downloads --bind-ip 198.51.100.20 --peer-ip 192.0.2.10 \
+  --l2-port 19052 --peer-l2-port 19053 --newnet-port 19054 --peer-newnet-port 19055 \
+  --site-domains downloads.example.com,downloads.example.rnet \
+  --identity-key /etc/redeemednet/stream-origin.key --peer-pub /etc/redeemednet/stream-gateway.pub
+
+# 3. Launch zero-RAM streaming Gateway (e.g. listening on 127.0.0.1:19083)
+cargo run --release -p rnet-stack --bin rnet-stream-gateway -- \
+  --http-bind 127.0.0.1:19083 --bind-ip 192.0.2.10 --peer-ip 198.51.100.20 \
+  --l2-port 19053 --peer-l2-port 19052 --newnet-port 19055 --peer-newnet-port 19054 \
+  --site-domains downloads.example.com,downloads.example.rnet \
+  --allowed-hosts downloads.example.com,downloads.example.rnet,127.0.0.1 \
+  --identity-key /etc/redeemednet/stream-gateway.key --peer-pub /etc/redeemednet/stream-origin.pub
+```
+
+Hardened systemd templates for both pairs live in [deploy/systemd/](deploy/systemd/) (`rnet-proxy-{origin,gateway}.service`, `rnet-stream-{origin,gateway}.service`).
+
 ---
 
 ## Documentation
 
 - **Protocol & Architecture Specification:** [docs/SPEC.md](docs/SPEC.md) — wire magic bytes, framing rules, cryptographic domain separation, dual-backend ABI discipline, and cross-layer trait contracts.
-- **Adversarial Security Audit Report:** [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) — all **43/43** passing security gates, all **33/33** adversarial findings caught and remediated with 1:1 proof tests, and the live Windows <-> Linux wire proof transcript.
+- **Adversarial Security Audit Report:** [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) — all **43/43** passing security gates, all **45/45** adversarial findings caught and remediated with 1:1 proof tests, and the live Windows <-> Linux wire proof transcript.

@@ -12,8 +12,12 @@ pub mod holepunch;
 pub mod http_ingress;
 pub mod newnet_adapter;
 pub mod pipeline;
+pub mod proxy_http;
+pub mod proxy_runtime;
 pub mod site_fs;
 pub mod site_runtime;
+pub mod stream_fs;
+pub mod stream_runtime;
 
 pub use aegis_bridge::{
     AegisAppBridge, AegisBridgeError, AegisBridgeEvent, AegisBridgePolicy, AegisHttpRequest,
@@ -43,6 +47,24 @@ pub use pipeline::{
     FullStackReport, InterceptingCarrier, PeerBootstrapDescriptor, SovereignDirectory, StackError,
     ZeroizingBytes, MAX_BOOTSTRAP_DESCRIPTOR_BYTES,
 };
+pub use proxy_http::{
+    forward_loopback_http, normalize_proxy_target, proxy_error_response, read_proxy_http_request,
+    read_proxy_http_request_from_tcp, read_proxy_http_request_with_deadline,
+    write_proxy_http_response, DeadlineReader as ProxyDeadlineReader, ProxyHttpError,
+    ProxyIngressConfig, ProxyMethod, ProxyRequest, ProxyResponse, TcpDeadlineReader,
+    TcpDeadlineWriter, DEFAULT_ALLOWED_REQ_HEADERS, DEFAULT_ALLOWED_RESP_HEADERS, DEFAULT_MAX_PROXY_REQ_BODY_BYTES,
+    DEFAULT_MAX_PROXY_RESP_BODY_BYTES, DEFAULT_PROXY_TIMEOUT, HARD_MAX_PROXY_REQ_BODY_BYTES,
+    HARD_MAX_PROXY_RESP_BODY_BYTES, MAX_CHUNKED_CHUNKS, MAX_PROXY_HEADERS,
+    MAX_PROXY_HEADER_BYTES, MAX_PROXY_HEADER_NAME_BYTES, MAX_PROXY_HEADER_VALUE_BYTES,
+    MAX_PROXY_LINE_BYTES, MAX_PROXY_TARGET_LEN,
+};
+pub use proxy_runtime::{
+    default_proxy_body_caps, run_proxy_gateway_blocking, run_proxy_origin_blocking,
+    spawn_proxy_gateway, spawn_proxy_origin, ProxyGatewayConfig, ProxyGatewayHandle,
+    ProxyGatewayTelemetry, ProxyOriginConfig, ProxyOriginHandle, ProxyOriginTelemetry,
+    DEFAULT_PROXY_FETCH_TIMEOUT, DEFAULT_PROXY_HTTP_IO_TIMEOUT, DEFAULT_PROXY_UPSTREAM_TIMEOUT,
+    MAX_PROXY_ORIGIN_INFLIGHT_BYTES,
+};
 pub use rnet_core::magic::MAGIC_STACK;
 pub use site_fs::{
     content_type_for_path, etag_for, normalize_http_path, SiteAsset, SiteCatalogConfig,
@@ -57,4 +79,19 @@ pub use site_runtime::{
     SiteSovereignRegistry, DEFAULT_FETCH_TIMEOUT, DEFAULT_HTTP_IO_TIMEOUT, DEFAULT_SITE_CSP,
     DEFAULT_SITE_PERMISSIONS_POLICY, DEFAULT_SITE_REFERRER_POLICY, MAX_GATEWAY_CONNS,
     MAX_GATEWAY_INFLIGHT_BYTES,
+};
+pub use stream_fs::{
+    content_range_unsatisfiable, hash_stream_empty, hash_stream_internal, hash_stream_leaf,
+    hash_stream_root, parse_byte_range, write_stream_response_head, ByteRange, RangeParseResult,
+    StreamCatalogConfig, StreamChunkProof, StreamChunkVerifier, StreamFileAsset, StreamFileCatalog,
+    StreamFsError, StreamMerkleManifest, StreamResponseHead, DEFAULT_MAX_STREAM_FILE_BYTES,
+    DEFAULT_STREAM_CHUNK_SIZE, HARD_MAX_STREAM_CHUNKS, HARD_MAX_TOTAL_STREAM_CHUNKS,
+    MAX_STREAM_CHUNK_SIZE, MAX_STREAM_DIR_DEPTH, MAX_STREAM_FILES, MAX_STREAM_MERKLE_SIBLINGS,
+    MIN_STREAM_CHUNK_SIZE, STREAM_MANIFEST_LEN,
+};
+pub use stream_runtime::{
+    run_stream_gateway_blocking, run_stream_origin_blocking, spawn_stream_gateway,
+    spawn_stream_origin, StreamGatewayConfig, StreamGatewayHandle, StreamGatewayTelemetry,
+    StreamOriginConfig, StreamOriginHandle, StreamOriginTelemetry, DEFAULT_STREAM_CHUNK_TIMEOUT,
+    DEFAULT_STREAM_HTTP_IO_TIMEOUT, DEFAULT_STREAM_WRITE_TIMEOUT, MAX_STREAM_CONNS,
 };
